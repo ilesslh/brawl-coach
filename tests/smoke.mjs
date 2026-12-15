@@ -63,6 +63,25 @@ try {
     await page.waitForSelector('.chart svg', { timeout: 5000 });
     await page.tap('[data-action=cview][data-k=bilan]'); await page.waitForSelector('.refresh');
   });
+  await step('Draft depuis une capture : reconnaissance de 5 portraits', async () => {
+    const res = await page.evaluate(async () => {
+      const W = 2556, H = 1179, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
+      x.fillStyle = '#1c2c70'; x.fillRect(0, 0, W, H);
+      const ids = D.meta.brawlers.slice(0, 5).map(b => String(b.id)), spots = [];
+      for (const [i, id] of ids.entries()) {
+        const im = await new Promise((ok, ko) => { const m = new Image(); m.onload = () => ok(m); m.onerror = ko; m.src = img.brawler(id); });
+        const cx = i < 2 ? 300 : 2256, cy = i < 2 ? 400 + i * 300 : 300 + (i - 2) * 290;
+        x.fillStyle = i < 2 ? '#3b82f6' : '#ef4444'; x.fillRect(cx - 83, cy - 83, 166, 166); x.drawImage(im, cx - 75, cy - 75, 150, 150);
+        spots.push([id, cx, cy]);
+      }
+      const blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.75));
+      await loadShot(new File([blob], 'draft.jpg', { type: 'image/jpeg' }));
+      await loadTemplates();
+      const sizes = [];
+      return spots.map(([id, cx, cy]) => { const r = identifyAt((cx + 12) * SCAN.scale, (cy - 9) * SCAN.scale, SCAN.work, templates, sizes)[0]; sizes.push(r.size); return r.id === id; });
+    });
+    if (res.filter(Boolean).length < 4) throw new Error('reconnus : ' + res.filter(Boolean).length + '/5');
+  });
   await step('Changement de file', async () => {
     await page.tap('#queueSeg [data-q=t]'); await page.waitForTimeout(400);
     await page.tap('#queueSeg [data-q=r]'); await page.waitForTimeout(400);

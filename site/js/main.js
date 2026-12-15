@@ -1,7 +1,7 @@
 'use strict';
 /* Shell: render loop, sheets, event wiring, boot, service worker. */
 /* ---------- shell ---------- */
-const BUILD = 'v8'; /* keep in step with VERSION in sw.js */
+const BUILD = 'v9'; /* keep in step with VERSION in sw.js */
 const VIEWS = ['maps', 'brawlers', 'draft', 'compte'];
 const M = window.Motion || { enter() {}, openSheet() {}, closeSheet(w, d) { d?.(); }, haptic() {}, centerChips() {} };
 /* anim: 'soft' (cascade), 'none' (typing, background refresh) or { kind: 'view', dir } when switching tabs */
@@ -71,6 +71,8 @@ document.addEventListener('click', e => {
       if (h) { S.draft = { map: String(h.e), allies: (h.allies || []).map(String), enemies: (h.enemies || []).map(String), bans: [], owned: S.draft.owned }; saveDraft(); }
       closeSheet(); S.view = 'draft'; LS.set('view', 'draft'); window.scrollTo(0, 0); render({ kind: 'view', dir: -1 }); break;
     }
+    case 'scan-open': $('#shotInput').value = ''; $('#shotInput').click(); break;
+    case 'scan-target': case 'scan-zoom': case 'scan-alt': case 'scan-del': case 'scan-new': case 'scan-done': scanAction(a, t); break;
     case 'cview': S.cview = t.dataset.k; LS.set('cview', S.cview); render(); break;
     case 'refresh': startRefresh(); break;
     case 'token': openSheet(tokenSheet); break;
@@ -94,6 +96,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => {
   if (e.target.id === 'ownedOnly') { S.draft.owned = e.target.checked; saveDraft(); M.haptic(); render(); }
+  if (e.target.id === 'shotInput') scanFile(e.target.files[0]);
   if (e.target.id === 'tagSel') { S.tag = e.target.value; LS.set('tag', S.tag); render(); }
 });
 document.addEventListener('keydown', e => {

@@ -456,3 +456,21 @@ details > summary { cursor: pointer; }
 @media (prefers-reduced-motion: no-preference) { .chart .line { stroke-dasharray: 2000; animation: draw 1.4s var(--ease-out) both; } .chart .bar { transform-box: fill-box; transform-origin: 50% 100%; animation: barup .8s var(--spring) both; } }
 @keyframes draw { from { stroke-dashoffset: 2000; } to { stroke-dashoffset: 0; } }
 @keyframes barup { from { transform: scaleY(0); } }
+
+/* ---------- draft from a screenshot ---------- */
+.scanbtn { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.scanbtn svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linejoin: round; }
+.seg.wide.three { grid-template-columns: repeat(3, 1fr); }
+.scan-stage { border-radius: 14px; overflow: auto hidden; background: #000; box-shadow: var(--shadow); -webkit-overflow-scrolling: touch; }
+.scan-inner { position: relative; width: 100%; cursor: crosshair; }
+.scan-stage.zoom .scan-inner { width: 220%; }
+.scan-inner img { display: block; width: 100%; height: auto; -webkit-user-select: none; user-select: none; }
+.scan-mark { position: absolute; translate: -50% -50%; pointer-events: none; border-radius: 11px; padding: 2px; background: var(--blue); box-shadow: 0 4px 12px rgba(0, 0, 0, .6); animation: pop .5s var(--spring); }
+.scan-mark.enemy { background: var(--bad); }
+.scan-mark.ban { background: var(--muted); }
+.scan-mark .av.sm { width: 30px; height: 30px; border-radius: 9px; }
+.scan-busy { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(5, 3, 20, .45); }
+.scan-row { grid-template-columns: auto 1fr auto; }
+.scan-pick { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; }
+.scan-pick .chip { min-height: 30px; padding: 4px 10px; font-size: 12px; }
+.x.sm { width: 32px; height: 32px; font-size: 16px; }
