@@ -4,7 +4,7 @@
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pct = x => (x * 100).toFixed(1).replace('.', ',') + ' %';
-const num = n => (n || 0).toLocaleString('fr-FR');
+const num = n => Math.round(n || 0).toLocaleString('fr-FR');   /* stats are weighted counts: show whole games */
 const signed = x => (x >= 0 ? '+' : '−') + Math.abs(x * 100).toFixed(1).replace('.', ',');
 const LS = { get(k, d) { try { const v = localStorage.getItem('bc.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('bc.' + k, JSON.stringify(v)); } catch (e) {} } };
 /* Icon ids: the official API gives a numeric modeId (game mode icon = 48000000 + modeId) and gear ids.

@@ -104,7 +104,7 @@ function refreshCard() {
   const busy = REFRESH.state === 'running';
   const secs = busy ? Math.round((Date.now() - REFRESH.t0) / 1000) : 0;
   return `<div class="card refresh"><div class="section-head"><h3>Actualiser</h3><span class="small muted" id="dataAge">données ${esc(ago(D.meta.generated))}</span></div>
-    <div class="small muted">Après une session, récupère tes dernières parties (l’API les donne une fois la partie finie, en ~2 min).</div>
+    <div class="small muted">Après une session, récupère tes dernières parties (l’API les donne une fois la partie finie, en ~1 min).${LS.get('ghToken', '') ? ' À l’ouverture, si les stats ont plus de 45 min, l’appli relance aussi la collecte complète.' : ''}</div>
     <button class="btn ${busy ? 'busy' : ''}" data-action="refresh" ${busy ? 'disabled' : ''}>${busy ? `${CUBE}<span id="refreshTxt">Collecte en cours… ${secs} s</span>` : 'Actualiser mon compte'}</button>
     ${REFRESH.msg ? `<div class="small ${REFRESH.state === 'error' ? 'bad-txt' : 'muted'}">${esc(REFRESH.msg)}</div>` : ''}
     ${LS.get('ghToken', '') ? '<button class="link small" data-action="token">Gérer le jeton GitHub</button>' : ''}</div>`;
@@ -125,17 +125,20 @@ function tokenSheet() {
     <div class="muted small">Le jeton reste uniquement sur cet appareil. Il ne permet que de lancer ou voir les collectes de ce dépôt.</div>`;
 }
 let refreshTimer = null;
-async function startRefresh() {
+/* full: the whole collection (top players + your account, ~4 min); otherwise your account only (~1 min).
+   quiet: started automatically at launch, shown only as a line under the header and a toast at the end. */
+async function startRefresh({ full = false, quiet = false } = {}) {
   const token = LS.get('ghToken', ''), repo = ghRepo();
-  if (!token || !repo) return openSheet(tokenSheet);
-  REFRESH.state = 'running'; REFRESH.t0 = Date.now(); REFRESH.msg = ''; render('none');
+  if (!token || !repo) { if (!quiet) openSheet(tokenSheet); return; }
+  if (REFRESH.state === 'running') return;
+  REFRESH.state = 'running'; REFRESH.t0 = Date.now(); REFRESH.msg = ''; REFRESH.quiet = quiet; render('none');
   const before = D.meta.generated;
   try {
     const r = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/collect.yml/dispatches`, {
       method: 'POST', headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' },
-      body: JSON.stringify({ ref: 'main', inputs: { compte: 'true' } })
+      body: JSON.stringify({ ref: 'main', inputs: { compte: full ? 'false' : 'true' } })
     });
-    if (r.status === 401 || r.status === 403 || r.status === 404) { REFRESH.state = 'error'; REFRESH.msg = 'GitHub refuse le jeton (expiré, ou sans la permission Actions).'; render('none'); return openSheet(tokenSheet); }
+    if (r.status === 401 || r.status === 403 || r.status === 404) { REFRESH.state = 'error'; REFRESH.msg = 'GitHub refuse le jeton (expiré, ou sans la permission Actions).'; render('none'); if (!quiet) openSheet(tokenSheet); return; }
     if (!r.ok) throw new Error(r.status);
   } catch (e) { REFRESH.state = 'error'; REFRESH.msg = 'Impossible de joindre GitHub. Vérifie ta connexion.'; return render('none'); }
   clearInterval(refreshTimer);
@@ -146,10 +149,22 @@ async function startRefresh() {
     if (n % 5) return;   /* tick every second, check the data every 5 s */
     try {
       const meta = await fetch('data/meta.json', { cache: 'no-store' }).then(r => r.json());
-      if (meta.generated !== before) { clearInterval(refreshTimer); await reloadData(meta); REFRESH.state = 'idle'; REFRESH.msg = ''; M.haptic(); toast('Compte à jour'); render(); return; }
+      if (meta.generated !== before) {
+        clearInterval(refreshTimer); await reloadData(meta); REFRESH.state = 'idle'; REFRESH.msg = '';
+        if (!quiet) M.haptic();
+        toast(full ? 'Stats et compte à jour' : 'Compte à jour'); render(quiet && !sheetFn ? 'none' : 'soft'); return;
+      }
     } catch (e) {}
-    if (Date.now() - REFRESH.t0 > 7 * 60000) { clearInterval(refreshTimer); REFRESH.state = 'error'; REFRESH.msg = 'Toujours rien après 7 min : GitHub est peut-être lent, réessaie plus tard.'; render('none'); }
+    if (Date.now() - REFRESH.t0 > (full ? 12 : 7) * 60000) { clearInterval(refreshTimer); REFRESH.state = 'error'; REFRESH.msg = 'Toujours rien après 7 min : GitHub est peut-être lent, réessaie plus tard.'; render('none'); }
   }, 1000);
+}
+/* At launch: if a token is set and the data is over 45 min old, start a full collection in the background
+   (GitHub's own schedule only runs a few times a day). At most one every 30 min per device. */
+function autoRefresh() {
+  const age = Date.now() - new Date(D.meta.generated).getTime();
+  if (!LS.get('ghToken', '') || age < 45 * 60000 || Date.now() - LS.get('autoAt', 0) < 30 * 60000) return;
+  LS.set('autoAt', Date.now());
+  startRefresh({ full: true, quiet: true });
 }
 async function reloadData(meta) {
   const stats = await fetch('data/stats.json', { cache: 'no-store' }).then(r => r.json());

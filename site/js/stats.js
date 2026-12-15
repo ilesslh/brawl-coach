@@ -84,7 +84,7 @@ function tierRows(list, T, mode) {
     html += `<div class="tierrow"><div class="tierlabel ${t}"><b>${t}</b><small>${TIER_HINT[t]}</small></div><div class="tiercells">${row.map(b => `<button class="tcell" data-action="brawler" data-id="${b.sid}" title="${esc(b.name)}">${av(b.sid)}<span class="wr ${wrCls(b.s)}">${Math.round(b.s * 100)}%</span></button>`).join('')}</div></div>`;
   }
   const rest = list.filter(b => !T[b.sid]);
-  if (rest.length) html += `<details class="card"><summary class="small muted">${rest.length} brawlers avec moins de ${minTier(mode)} parties${mode ? ' dans ce mode' : ''}</summary><div class="grid">${rest.map(b => `<button class="gcell" data-action="brawler" data-id="${b.sid}">${av(b.sid)}<span class="nm">${esc(b.name)}</span><span class="muted small">${b.g} p.</span></button>`).join('')}</div></details>`;
+  if (rest.length) html += `<details class="card"><summary class="small muted">${rest.length} brawlers avec moins de ${minTier(mode)} parties${mode ? ' dans ce mode' : ''}</summary><div class="grid">${rest.map(b => `<button class="gcell" data-action="brawler" data-id="${b.sid}">${av(b.sid)}<span class="nm">${esc(b.name)}</span><span class="muted small">${num(b.g)} p.</span></button>`).join('')}</div></details>`;
   return html || '<div class="card empty">Pas encore assez de parties.</div>';
 }
 function brawlerTable(list, T, total) {

@@ -333,6 +333,18 @@ def aggregate_equipment():
 
 
 # ---------------------------------------------------------------- aggregate
+def round_counts(o):
+    """Round the weighted counts to 0.1 to keep stats.json small."""
+    if isinstance(o, dict):
+        return {k: round_counts(v) for k, v in o.items()}
+    if isinstance(o, list):
+        return [round_counts(v) for v in o]
+    if isinstance(o, float):
+        r = round(o, 1)
+        return int(r) if r == int(r) else r
+    return o
+
+
 def aggregate():
     now = dt.datetime.now(dt.timezone.utc)
     days = [(now - dt.timedelta(days=i)).strftime("%Y-%m-%d") for i in range(CONFIG["window_days"])]
@@ -343,27 +355,33 @@ def aggregate():
     #             "mu": {a: {b: [g, w]}}, "sy": {a: {b: [g, w]}}, "ev": {event: games}}
     stats = {q: {"games": 0, "b": {}, "bm": {}, "be": {}, "mu": {}, "sy": {}, "ev": {}} for q in ("r", "t")}
 
+    # Recent days weigh more, so balance changes show up within days: weight halves every half_life_days.
+    # Counts become "effective games" (floats, rounded to 0.1 on output); stats[q]["games"] stays a raw count.
+    half_life = CONFIG.get("half_life_days", 7)
+    wt = 1.0
+
     def bump(d, k, w):
         x = d.setdefault(k, [0, 0])
-        x[0] += 1
-        x[1] += w
+        x[0] += wt
+        x[1] += w * wt
 
-    for day in days:
+    for age, day in enumerate(days):
+        wt = 0.5 ** (age / half_life)
         for r in read_day(day):
             S = stats[r["q"]]
             e = str(r["e"])
             mode = (events.get(e) or {}).get("mode", "?")
             S["games"] += 1
-            S["ev"][e] = S["ev"].get(e, 0) + 1
+            S["ev"][e] = S["ev"].get(e, 0) + wt
             if "w" in r:
                 for win, team, other in ((1, r["w"], r["l"]), (0, r["l"], r["w"])):
                     for a in team:
                         a = str(a)
                         bs = S["b"].setdefault(a, [0, 0, 0])
-                        bs[0] += 1
-                        bs[1] += win
+                        bs[0] += wt
+                        bs[1] += win * wt
                         if win and r.get("sp") == int(a):
-                            bs[2] += 1
+                            bs[2] += wt
                         bump(S["bm"].setdefault(a, {}), mode, win)
                         bump(S["be"].setdefault(a, {}), e, win)
                         for o in other:
@@ -374,8 +392,8 @@ def aggregate():
             else:
                 a = str(r["b"])
                 bs = S["b"].setdefault(a, [0, 0, 0])
-                bs[0] += 1
-                bs[1] += r["win"]
+                bs[0] += wt
+                bs[1] += r["win"] * wt
                 bump(S["bm"].setdefault(a, {}), mode, r["win"])
                 bump(S["be"].setdefault(a, {}), e, r["win"])
 
@@ -400,7 +418,7 @@ def aggregate():
         "events": {e: events[e] for e in used if e in events},
     }
     save_json(os.path.join(SITE_DATA, "meta.json"), meta)
-    save_json(os.path.join(SITE_DATA, "stats.json"), stats)
+    save_json(os.path.join(SITE_DATA, "stats.json"), round_counts(stats))
 
     os.makedirs(os.path.join(SITE_DATA, "players"), exist_ok=True)
     for tag in CONFIG["tracked"]:

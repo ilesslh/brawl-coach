@@ -11,7 +11,7 @@ function render(anim = 'soft') {
   $('#queueSeg').style.setProperty('--i', S.q === 'r' ? 0 : 1);
   document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-current', b.dataset.view === S.view ? 'page' : 'false'));
   $('#tabs').style.setProperty('--i', Math.max(0, VIEWS.indexOf(S.view)));
-  $('#fresh').textContent = `${num(D.meta.games[S.q])} parties ${S.q === 'r' ? 'classées' : 'en trophées'} · top mondial et France · ${D.meta.window_days} derniers jours · mis à jour ${ago(D.meta.generated)} · ${BUILD}`;
+  $('#fresh').textContent = `${num(D.meta.games[S.q])} parties ${S.q === 'r' ? 'classées' : 'en trophées'} · top de 10 pays · ${D.meta.window_days} derniers jours, les plus récents comptent plus · mis à jour ${ago(D.meta.generated)}${REFRESH.state === 'running' ? ' · actualisation en cours…' : ''} · ${BUILD}`;
   const v = { maps: viewMaps, brawlers: viewBrawlers, draft: viewDraft, compte: viewCompte }[S.view] || viewMaps;
   const fid = ['search', 'mapFilter'].includes(document.activeElement?.id) ? document.activeElement.id : null;
   const focus = fid ? document.activeElement.selectionStart : null;
@@ -113,6 +113,8 @@ async function boot() {
     fetch('data/equip.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).then(x => { D.equip = x; }).catch(() => {});
     if (S.tag) loadPlayer(S.tag).then(() => render(S.view === 'compte' ? 'soft' : 'none'));
     render();
+    autoRefresh();
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && D.meta) autoRefresh(); });
   } catch (e) {
     $('#main').innerHTML = '<div class="card empty">Impossible de charger les stats. Vérifie ta connexion puis recharge la page.</div>';
   }
