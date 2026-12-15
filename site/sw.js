@@ -1,5 +1,5 @@
 ﻿// App shell cached for offline use; stats always try the network first. Bump VERSION on each release.
-const VERSION = 'brawl-coach-v4';
+const VERSION = 'brawl-coach-v5';
 const SHELL = ['./', './index.html', './app.js', './motion.js', './style.css', './manifest.webmanifest', './icons/icon-192.png'];
 
 self.addEventListener('install', e => {

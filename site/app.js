@@ -15,6 +15,12 @@ const MODE_ID = { gemGrab: 0, heist: 2, bounty: 3, brawlBall: 5, soloShowdown: 6
 const GEAR_ID = { SPEED: 62000000, HEALTH: 62000001, DAMAGE: 62000002, VISION: 62000003, SHIELD: 62000004, 'GADGET COOLDOWN': 62000005,
   'EXHAUSTING STORM': 62000012, 'PET POWER': 62000014 };
 const CDN = 'https://cdn.brawlify.com';
+/* Same files are in the Brawlify/CDN GitHub repo: if cdn.brawlify.com fails, retry there before giving up */
+const CDN_MIRROR = 'https://raw.githubusercontent.com/Brawlify/CDN/master';
+window.imgFallback = el => {
+  if (el.src.startsWith(CDN + '/')) el.src = CDN_MIRROR + el.src.slice(CDN.length);
+  else el.remove();
+};
 const img = {
   brawler: id => `${CDN}/brawlers/borderless/${id}.png`,
   map: id => `${CDN}/maps/regular/${id}.png`,
@@ -23,7 +29,7 @@ const img = {
   mode: m => { const id = D.meta?.modes?.[m] ?? MODE_ID[m]; return id == null ? null : `${CDN}/game-modes/regular/${48000000 + id}.png`; },
   gear: g => { const id = D.meta?.gears?.[g] ?? GEAR_ID[g]; return id ? `${CDN}/gears/regular/${id}.png` : null; }
 };
-const icon = (src, cls = 'mico') => src ? `<img class="${cls}" src="${src}" alt="" loading="lazy" onerror="this.remove()">` : '';
+const icon = (src, cls = 'mico') => src ? `<img class="${cls}" src="${src}" alt="" loading="lazy" onerror="imgFallback(this)">` : '';
 const modeIcon = (m, cls) => icon(img.mode(m), cls);
 const modePill = m => `<span class="mode-pill">${modeIcon(m)}${esc(modeName(m))}</span>`;
 const MODES = {
@@ -46,7 +52,7 @@ function ago(iso) {
 }
 function av(id, cls = '') {
   const b = D.byId[id];
-  return `<span class="av ${cls}"><img src="${img.brawler(id)}" alt="${esc(b?.name || '')}" loading="lazy" onerror="this.remove()">${esc((b?.name || '?').slice(0, 2))}</span>`;
+  return `<span class="av ${cls}"><img src="${img.brawler(id)}" alt="${esc(b?.name || '')}" loading="lazy" onerror="imgFallback(this)">${esc((b?.name || '?').slice(0, 2))}</span>`;
 }
 const CUBE = '<i class="cube" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></i>';
 function wrCls(x) { return x >= 0.53 ? 'hi' : x <= 0.47 ? 'lo' : 'mid'; }
@@ -149,7 +155,7 @@ function viewMaps() {
 function mapCard(m) {
   const top = topOnMap(m.id, 5), g = mapGames(m.id);
   return `<button class="mapcard" data-action="map" data-id="${esc(m.id)}">
-    <span class="thumb"><img src="${img.map(m.id)}" alt="" loading="lazy" onerror="this.remove()">${modeIcon(m.mode, 'mico badge')}</span>
+    <span class="thumb"><img src="${img.map(m.id)}" alt="" loading="lazy" onerror="imgFallback(this)">${modeIcon(m.mode, 'mico badge')}</span>
     <span class="info">
       <span class="name">${esc(m.map || 'Map ' + m.id)}</span>
       <span class="muted small">${num(g)} parties${m.end ? ' · finit ' + esc(endIn(m.end)) : ''}</span>
@@ -169,7 +175,7 @@ function mapSheet(e) {
   const rows = Object.keys(Q().be).map(id => ({ id, ...mapWr(id, e) })).filter(x => x.g >= 3).sort(sorts[S.mapSort] || sorts.win);
   const own = owned(), TM = tiers(ev.mode);
   let html = `<div class="sheet-head"><div class="hero">${modeIcon(ev.mode, 'mico xl')}<div><h2>${esc(ev.map || e)}</h2>${modePill(ev.mode)} <span class="muted small">${num(g)} parties · ${S.q === 'r' ? 'Classé' : 'Trophées'}</span></div></div><button class="x" data-close aria-label="Fermer">×</button></div>
-    <img src="${img.map(e)}" alt="" style="border-radius:14px;max-height:220px;object-fit:cover;width:100%" onerror="this.remove()">
+    <img src="${img.map(e)}" alt="" style="border-radius:14px;max-height:220px;object-fit:cover;width:100%" onerror="imgFallback(this)">
     <button class="btn" data-action="draft-map" data-id="${esc(e)}">Préparer un draft sur cette map</button>
     <div class="chips">${[['win', 'Win rate'], ['pick', 'Plus joués'], ['raw', 'Win rate brut']].map(([k, l]) => `<button class="chip" data-action="msort" data-id="${esc(e)}" data-k="${k}" aria-pressed="${(S.mapSort || 'win') === k}">${l}</button>`).join('')}</div>
     <div class="muted small">Win rate lissé : les brawlers peu joués sont ramenés vers leur moyenne. Grisé = moins de ${MIN_MAP * 3} parties.</div><div class="rows">`;
@@ -239,7 +245,7 @@ function brawlerSheet(id, fam = S.fam || 'general') {
     <div class="kpis"><div class="kpi"><small>Win rate</small><b class="wr ${wrCls(o)}">${v[0] ? pct(o) : '—'}</b></div><div class="kpi"><small>Parties</small><b>${num(v[0])}</b></div><div class="kpi"><small>Star player</small><b>${v[1] ? pct(v[2] / v[1]) : '—'}</b><small>des victoires</small></div></div>
     ${v[0] < MIN_TIER ? '<div class="notice">Peu de parties pour ce brawler dans cette file : les chiffres sont encore indicatifs.</div>' : ''}
     <div class="card"><h3>Meilleurs modes</h3>${modes.length ? `<div class="modegrid">${modes.map(x => `<div class="modecell">${modeIcon(x.m, 'mico lg')}<span class="small">${esc(modeName(x.m))}</span><b class="wr ${wrCls(x.s)}">${pct(x.s)}</b><span class="small muted">${num(x.g)} parties</span></div>`).join('')}</div>` : '<div class="muted small">Pas assez de données.</div>'}</div>
-    <div class="card"><h3>Meilleures maps</h3><div class="rows">${maps.slice(0, 6).map(x => `<button class="row" data-action="map" data-id="${x.e}"><span class="av sm"><img src="${img.map(x.e)}" alt="" loading="lazy" onerror="this.remove()"></span><span style="min-width:0"><div class="name">${esc(eventOf(x.e).map || x.e)}</div><div class="sub">${modeIcon(eventOf(x.e).mode)}${esc(modeName(eventOf(x.e).mode))} · ${num(x.g)} parties</div></span><span class="right"><span class="wr ${wrCls(x.s)}">${pct(x.s)}</span></span></button>`).join('') || '<div class="muted small">Pas assez de données.</div>'}</div></div>
+    <div class="card"><h3>Meilleures maps</h3><div class="rows">${maps.slice(0, 6).map(x => `<button class="row" data-action="map" data-id="${x.e}"><span class="av sm"><img src="${img.map(x.e)}" alt="" loading="lazy" onerror="imgFallback(this)"></span><span style="min-width:0"><div class="name">${esc(eventOf(x.e).map || x.e)}</div><div class="sub">${modeIcon(eventOf(x.e).mode)}${esc(modeName(eventOf(x.e).mode))} · ${num(x.g)} parties</div></span><span class="right"><span class="wr ${wrCls(x.s)}">${pct(x.s)}</span></span></button>`).join('') || '<div class="muted small">Pas assez de données.</div>'}</div></div>
     <div class="two">
       <div class="card"><h3>Ses counters</h3><div class="muted small">Contre eux, ${esc(b?.name)} gagne le moins.</div><div class="rows">${counters.map(x => muRow(x, 'face à lui')).join('') || '<div class="muted small">Pas assez de données.</div>'}</div></div>
       <div class="card"><h3>Il les contre</h3><div class="muted small">Ses matchups les plus favorables.</div><div class="rows">${beats.map(x => muRow(x, 'face à lui')).join('') || '<div class="muted small">Pas assez de données.</div>'}</div></div>
@@ -331,7 +337,7 @@ function viewDraft() {
   const ownAvail = !!D.players[S.tag]?.profile;
   return `<div class="section-head"><h1>Draft</h1><button class="link" data-action="draft-reset">Tout effacer</button></div>
     <button class="card pickmap" data-action="pick-map" style="text-align:left;grid-template-columns:64px 1fr;align-items:center">
-      <span class="av" style="width:64px;height:64px">${d.map ? `<img src="${img.map(d.map)}" alt="" onerror="this.remove()">` : '?'}</span>
+      <span class="av" style="width:64px;height:64px">${d.map ? `<img src="${img.map(d.map)}" alt="" onerror="imgFallback(this)">` : '?'}</span>
       <span><b>${ev ? esc(ev.map) : 'Choisir la map'}</b><div class="small muted">${ev ? modeIcon(ev.mode) + esc(modeName(ev.mode)) + ' · ' + num(mapGames(d.map)) + ' parties' : 'Les suggestions tiennent compte de la map'}</div></span></button>
     <div class="card"><h3>Ton équipe</h3><div class="slots">${slot(d.allies, 0, 'ally')}${slot(d.allies, 1, 'ally')}<div class="slot filled" style="border-color:var(--accent)"><span style="font-size:22px">★</span><span>Toi</span></div></div>
       <h3>En face</h3><div class="slots">${slot(d.enemies, 0, 'enemy')}${slot(d.enemies, 1, 'enemy')}${slot(d.enemies, 2, 'enemy')}</div>
@@ -361,7 +367,7 @@ function mapPickerSheet() {
   return `<div class="sheet-head"><h2>Choisir la map</h2><button class="x" data-close aria-label="Fermer">×</button></div>
     <input class="search" id="mapSearch" placeholder="Rechercher une map" aria-label="Rechercher une map">
     ${modeChips('mpmode', S.mpMode, modes)}
-    <div class="rows" id="mapRows">${all.map(x => `<button class="row" data-action="set-map" data-id="${x.id}" data-name="${esc((x.map + ' ' + modeName(x.mode)).toLowerCase())}"><span class="av sm"><img src="${img.map(x.id)}" alt="" loading="lazy" onerror="this.remove()"></span><span style="min-width:0"><div class="name">${esc(x.map)}${rot.has(x.id) ? ' <span class="mode-pill">en rotation</span>' : ''}</div><div class="sub">${modeIcon(x.mode)}${esc(modeName(x.mode))}</div></span><span class="right small muted">${num(x.g)}</span></button>`).join('')}</div>`;
+    <div class="rows" id="mapRows">${all.map(x => `<button class="row" data-action="set-map" data-id="${x.id}" data-name="${esc((x.map + ' ' + modeName(x.mode)).toLowerCase())}"><span class="av sm"><img src="${img.map(x.id)}" alt="" loading="lazy" onerror="imgFallback(this)"></span><span style="min-width:0"><div class="name">${esc(x.map)}${rot.has(x.id) ? ' <span class="mode-pill">en rotation</span>' : ''}</div><div class="sub">${modeIcon(x.mode)}${esc(modeName(x.mode))}</div></span><span class="right small muted">${num(x.g)}</span></button>`).join('')}</div>`;
 }
 
 /* ---------- account ---------- */
@@ -376,7 +382,7 @@ function viewCompte() {
   const hist = p.history.filter(h => queueOfType(h.type) === S.q && isDecided(h));
   const wins = hist.filter(isWin).length;
   const first = p.history.length ? p.history[p.history.length - 1].t : null;
-  let html = head + `<div class="card"><div class="hero">${pr.icon ? `<span class="av lg"><img src="https://cdn.brawlify.com/profile-icons/regular/${pr.icon}.png" alt="" onerror="this.remove()">${esc((pr.name || '?').slice(0, 2))}</span>` : ''}
+  let html = head + `<div class="card"><div class="hero">${pr.icon ? `<span class="av lg"><img src="https://cdn.brawlify.com/profile-icons/regular/${pr.icon}.png" alt="" onerror="imgFallback(this)">${esc((pr.name || '?').slice(0, 2))}</span>` : ''}
       <div><h1>${esc(pr.name || '#' + S.tag)}</h1><div class="small muted">#${esc(S.tag)}${pr.club ? ' · ' + esc(pr.club) : ''}</div></div></div>
       <div class="kpis"><div class="kpi"><small>Trophées</small><b>${num(pr.trophies)}</b><small>record ${num(pr.highest)}</small></div>
       <div class="kpi"><small>Win rate ${S.q === 'r' ? 'Classé' : 'Trophées'}</small><b class="wr ${hist.length ? wrCls(wins / hist.length) : 'mid'}">${hist.length ? pct(wins / hist.length) : '—'}</b><small>${hist.length} parties suivies</small></div>
@@ -413,7 +419,7 @@ function rotationRecos() {
   let html = `<div class="card"><div class="section-head"><h3>Quoi jouer ${S.q === 'r' ? 'en Classé' : 'maintenant'}</h3><span class="small muted">parmi tes brawlers niveau 9+</span></div><div class="rows">`;
   for (const m of maps) {
     const picks = Object.keys(Q().be).filter(id => own.has(id)).map(id => ({ id, ...mapWr(id, m.id) })).filter(x => x.g >= MIN_MAP).sort((a, b) => b.s - a.s).slice(0, 3);
-    html += `<button class="row" data-action="map" data-id="${esc(m.id)}"><span class="av sm"><img src="${img.map(m.id)}" alt="" loading="lazy" onerror="this.remove()"></span>
+    html += `<button class="row" data-action="map" data-id="${esc(m.id)}"><span class="av sm"><img src="${img.map(m.id)}" alt="" loading="lazy" onerror="imgFallback(this)"></span>
       <span style="min-width:0"><div class="name">${esc(m.map)}</div><div class="sub">${modeIcon(m.mode)}${esc(modeName(m.mode))}</div></span>
       <span class="picks">${picks.map(x => `<span class="pick">${av(x.id, 'sm')}<span class="wr ${wrCls(x.s)}">${Math.round(x.s * 100)}%</span></span>`).join('') || '<span class="small muted">—</span>'}</span></button>`;
   }
