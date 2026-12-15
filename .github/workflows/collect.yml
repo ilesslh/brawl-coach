@@ -16,7 +16,7 @@ on:
         default: false
   push:
     branches: [main]
-    paths: ["site/**", "collector/**", "config.json"]
+    paths: ["site/**", "collector/**", "config.json", "tests/**", "tools/**", ".github/workflows/**"]
 
 concurrency:
   group: collect
@@ -69,6 +69,16 @@ jobs:
           git -C /tmp/bcdn sparse-checkout set --no-cone /brawlers/borderless/ /maps/regular/ /game-modes/regular/ /gadgets/borderless/ /star-powers/borderless/ /gears/regular/ /profile-icons/regular/
           pip install -q pillow || true
           python tools/fetch_images.py /tmp/bcdn site
+
+      - name: Tests (à chaque modification du code ; un échec bloque la mise en ligne)
+        if: github.event_name == 'push'
+        run: |
+          pip install -q pytest
+          python -m pytest -q tests/
+          node --test tests/*.test.mjs
+          npm install --no-save --silent playwright
+          npx playwright install --with-deps chromium
+          node tests/smoke.mjs
 
       - name: Sauvegarder les données (branche store, un seul commit)
         if: github.event_name != 'push'

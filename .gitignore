@@ -4,3 +4,5 @@ __pycache__/
 site/data/
 store/
 site/img/
+node_modules/
+.pytest_cache/

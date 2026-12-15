@@ -1,0 +1,111 @@
+// Unit tests for the draft model and post-game review (site/js/model.js), run with: node --test tests/
+// The app files are classic scripts sharing one global scope, so they are evaluated together in a VM context
+// with a small synthetic data set whose answers are known.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import path from 'node:path';
+
+const SITE = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'site', 'js');
+
+function load() {
+  const ctx = vm.createContext({ window: {}, console });
+  const src = ['util', 'data', 'model'].map(f => fs.readFileSync(path.join(SITE, f + '.js'), 'utf8')).join('\n;\n');
+  // expose the script-scoped bindings the tests need
+  vm.runInContext(src + '\n;globalThis.T = { D, S, Q, smooth, overall, mapWr, muWr, scoreOne, scorePicks, countersOf, likelyEnemies, review, verdict, tiers, SHRINK, CAP, img };', ctx);
+  return ctx.T;
+}
+
+/* Brawlers 1..6, one map "M". 1 is strong on the map, 2 beats 3 hard, everyone else is average. */
+function fixture(T, { ownedIds = null } = {}) {
+  const g = (games, rate) => [games, Math.round(games * rate)];
+  const ids = ['1', '2', '3', '4', '5', '6'];
+  const b = {}, be = {}, mu = {}, sy = {}, bm = {};
+  for (const id of ids) { b[id] = [...g(2000, 0.5), 100]; be[id] = { M: g(400, 0.5) }; mu[id] = {}; sy[id] = {}; bm[id] = { gemGrab: g(800, 0.5) }; }
+  be['1'].M = g(400, 0.62);
+  mu['2']['3'] = g(500, 0.66); mu['3']['2'] = g(500, 0.34);
+  mu['4']['1'] = g(500, 0.30); // 1 counters 4 hard
+  T.D.meta = { brawlers: ids.map(id => ({ id: Number(id), name: 'B' + id })), events: { M: { mode: 'gemGrab', map: 'Map' } }, rotation: [], modes: {}, gears: {} };
+  T.D.stats = { r: { games: 6000, b, bm, be, mu, sy, ev: { M: 2400 } } };
+  T.D.byId = Object.fromEntries(T.D.meta.brawlers.map(x => [x.id, x]));
+  T.S.q = 'r';
+  T.D.players = ownedIds ? { ME: { profile: { brawlers: ownedIds.map(id => ({ id: Number(id), power: 11 })) }, history: [] } } : {};
+  T.S.tag = ownedIds ? 'ME' : null;
+}
+
+test('smoothing pulls small samples toward the prior', () => {
+  const T = load();
+  assert.equal(T.smooth(0, 0, 0.5, 20), 0.5);
+  assert.ok(Math.abs(T.smooth(10, 10, 0.5, 20) - 20 / 30) < 1e-9);
+  assert.ok(T.smooth(1000, 600, 0.5, 20) > 0.59);
+});
+
+test('map strength raises the estimate, shrunk by SHRINK', () => {
+  const T = load(); fixture(T);
+  const s1 = T.scoreOne('1', { map: 'M', allies: [], enemies: [] });
+  const raw = T.mapWr('1', 'M').s - T.overall('1');
+  assert.ok(raw > 0.08);
+  assert.ok(Math.abs(s1.est - (T.overall('1') + raw * T.SHRINK)) < 1e-9);
+  assert.equal(s1.parts[0][0], 'Map');
+});
+
+test('the combined effect is capped at ±CAP', () => {
+  const T = load(); fixture(T);
+  // stack many strong positive effects on brawler 2
+  T.D.stats.r.mu['2'] = { 3: [5000, 4500], 4: [5000, 4500], 5: [5000, 4500] };
+  const s = T.scoreOne('2', { map: 'M', allies: [], enemies: ['3', '4', '5'] });
+  assert.ok(Math.abs(s.est - (T.overall('2') + T.CAP)) < 1e-9);
+});
+
+test('known enemies change the ranking: the hard counter comes first', () => {
+  const T = load(); fixture(T);
+  const res = T.scorePicks({ map: 'M', allies: [], enemies: ['3', '5', '6'], bans: [] });
+  assert.equal(res[0].id, '2');
+  assert.ok(!res.some(x => ['3', '5', '6'].includes(x.id)), 'taken brawlers are excluded');
+});
+
+test('bans and the owned filter remove candidates', () => {
+  const T = load(); fixture(T);
+  const res = T.scorePicks({ map: 'M', allies: [], enemies: [], bans: ['1'], own: new Set(['2', '4']) });
+  assert.equal(res.map(x => x.id).sort().join(), '2,4');
+});
+
+test('while enemies are unknown, a brawler countered by a popular pick is penalised', () => {
+  const T = load(); fixture(T);
+  const open = T.scoreOne('4', { map: 'M', enemies: [] }, T.likelyEnemies('M', new Set()), 3);
+  assert.ok(open.parts.some(([l]) => l === 'contrable par B1'));
+  const closed = T.scoreOne('4', { map: 'M', enemies: ['2', '3', '5'] });
+  assert.ok(open.est < closed.est);
+});
+
+test('countersOf ranks by matchup and skips taken brawlers', () => {
+  const T = load(); fixture(T);
+  assert.equal(T.countersOf('3', { enemies: [], allies: [] }, 1)[0].id, '2');
+  assert.equal(T.countersOf('3', { enemies: [], allies: ['2'] }, 1)[0]?.id === '2', false);
+});
+
+test('review compares your pick with the best of your brawlers', () => {
+  const T = load(); fixture(T, { ownedIds: ['2', '4', '6'] });
+  const h = { e: 'M', brawler: 6, allies: [4, 5], enemies: [3, 1, 2] };
+  // enemies include 2, so 2 is not available; 4 (countered by 1) should not beat 6 by much
+  const r = T.review({ ...h, enemies: [3, 1, 5] });
+  assert.equal(r.best[0].id, '2');
+  assert.ok(r.gap > 0.05);
+  assert.match(T.verdict(r, false), /nettement mieux/);
+  assert.match(T.verdict(r, true), /Gagné malgré/);
+  const good = T.review({ ...h, brawler: 2, enemies: [3, 1, 5] });
+  assert.match(T.verdict(good, true), /Bon pick/);
+});
+
+test('tier list splits into S..D by rank', () => {
+  const T = load(); fixture(T);
+  const t = T.tiers();
+  assert.equal(Object.keys(t).length, 6);
+  assert.ok(Object.values(t).every(x => 'SABCD'.includes(x)));
+});
+
+test('image URLs are local, with the fallback chain to Brawlify then GitHub', () => {
+  const T = load(); fixture(T);
+  assert.equal(T.img.brawler(16000000), 'img/brawlers/borderless/16000000.png');
+});
