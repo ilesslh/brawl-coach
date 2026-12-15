@@ -1,5 +1,5 @@
-﻿// App shell cached for offline use; stats always try the network first. Bump VERSION on each release.
-const VERSION = 'brawl-coach-v5';
+﻿// App shell cached for offline use; stats always try the network first. Bump VERSION on each release (and BUILD in app.js, shown in the app).
+const VERSION = 'brawl-coach-v6';
 const SHELL = ['./', './index.html', './app.js', './motion.js', './style.css', './manifest.webmanifest', './icons/icon-192.png'];
 
 self.addEventListener('install', e => {
@@ -13,7 +13,7 @@ self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   const networkFirst = e.request.mode === 'navigate' || url.pathname.includes('/data/') || url.origin === location.origin && /\.(js|css)$/.test(url.pathname);
   if (networkFirst) {
-    e.respondWith(fetch(e.request).then(r => {
+    e.respondWith(fetch(e.request, { cache: 'no-cache' }).then(r => {
       if (r.ok) { const copy = r.clone(); caches.open(VERSION).then(c => c.put(e.request, copy)); }
       return r;
     }).catch(() => caches.match(e.request).then(hit => hit || caches.match('./index.html'))));

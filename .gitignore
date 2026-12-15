@@ -3,3 +3,4 @@ __pycache__/
 .env
 site/data/
 store/
+site/img/

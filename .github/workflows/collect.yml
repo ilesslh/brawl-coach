@@ -55,6 +55,14 @@ jobs:
             python collector/run.py ${{ inputs.seed && '--seed' || '' }}
           fi
 
+      - name: Copier les images dans le site (depuis github.com/Brawlify/CDN)
+        continue-on-error: true   # sans elles, l'appli retombe sur cdn.brawlify.com
+        run: |
+          git clone -q --depth 1 --filter=blob:none --sparse https://github.com/Brawlify/CDN /tmp/bcdn
+          git -C /tmp/bcdn sparse-checkout set --no-cone /brawlers/borderless/ /maps/regular/ /game-modes/regular/ /gadgets/borderless/ /star-powers/borderless/ /gears/regular/ /profile-icons/regular/
+          pip install -q pillow || true
+          python tools/fetch_images.py /tmp/bcdn site
+
       - name: Sauvegarder les données (branche store, un seul commit)
         if: github.event_name != 'push'
         env:

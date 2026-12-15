@@ -14,12 +14,13 @@ const MODE_ID = { gemGrab: 0, heist: 2, bounty: 3, brawlBall: 5, soloShowdown: 6
   knockout5V5: 35, trioShowdown: 38, airHockey: 45, brawlArena: 48, loadedShowdown: 72, megaDuoShowdown: 86 };
 const GEAR_ID = { SPEED: 62000000, HEALTH: 62000001, DAMAGE: 62000002, VISION: 62000003, SHIELD: 62000004, 'GADGET COOLDOWN': 62000005,
   'EXHAUSTING STORM': 62000012, 'PET POWER': 62000014 };
-const CDN = 'https://cdn.brawlify.com';
-/* Same files are in the Brawlify/CDN GitHub repo: if cdn.brawlify.com fails, retry there before giving up */
-const CDN_MIRROR = 'https://raw.githubusercontent.com/Brawlify/CDN/master';
+/* Images are copied into the site at deploy time (tools/fetch_images.py); if one is missing, try Brawlify, then its GitHub repo */
+const CDN = 'img';
+const MIRRORS = ['https://cdn.brawlify.com', 'https://raw.githubusercontent.com/Brawlify/CDN/master'];
 window.imgFallback = el => {
-  if (el.src.startsWith(CDN + '/')) el.src = CDN_MIRROR + el.src.slice(CDN.length);
-  else el.remove();
+  const i = Number(el.dataset.m || 0), path = el.dataset.p || (el.getAttribute('src') || '').replace(/^img(?=\/)/, '');
+  if (i >= MIRRORS.length || !path.startsWith('/')) return el.remove();
+  el.dataset.p = path; el.dataset.m = i + 1; el.src = MIRRORS[i] + path;
 };
 const img = {
   brawler: id => `${CDN}/brawlers/borderless/${id}.png`,
@@ -382,7 +383,7 @@ function viewCompte() {
   const hist = p.history.filter(h => queueOfType(h.type) === S.q && isDecided(h));
   const wins = hist.filter(isWin).length;
   const first = p.history.length ? p.history[p.history.length - 1].t : null;
-  let html = head + `<div class="card"><div class="hero">${pr.icon ? `<span class="av lg"><img src="https://cdn.brawlify.com/profile-icons/regular/${pr.icon}.png" alt="" onerror="imgFallback(this)">${esc((pr.name || '?').slice(0, 2))}</span>` : ''}
+  let html = head + `<div class="card"><div class="hero">${pr.icon ? `<span class="av lg"><img src="${CDN}/profile-icons/regular/${pr.icon}.png" alt="" onerror="imgFallback(this)">${esc((pr.name || '?').slice(0, 2))}</span>` : ''}
       <div><h1>${esc(pr.name || '#' + S.tag)}</h1><div class="small muted">#${esc(S.tag)}${pr.club ? ' · ' + esc(pr.club) : ''}</div></div></div>
       <div class="kpis"><div class="kpi"><small>Trophées</small><b>${num(pr.trophies)}</b><small>record ${num(pr.highest)}</small></div>
       <div class="kpi"><small>Win rate ${S.q === 'r' ? 'Classé' : 'Trophées'}</small><b class="wr ${hist.length ? wrCls(wins / hist.length) : 'mid'}">${hist.length ? pct(wins / hist.length) : '—'}</b><small>${hist.length} parties suivies</small></div>
@@ -427,6 +428,7 @@ function rotationRecos() {
 }
 
 /* ---------- shell ---------- */
+const BUILD = 'v6'; /* keep in step with VERSION in sw.js */
 const VIEWS = ['maps', 'brawlers', 'draft', 'compte'];
 const M = window.Motion || { enter() {}, openSheet() {}, closeSheet(w, d) { d?.(); }, haptic() {}, centerChips() {} };
 /* anim: 'soft' (cascade), 'none' (typing, background refresh) or { kind: 'view', dir } when switching tabs */
@@ -436,7 +438,7 @@ function render(anim = 'soft') {
   $('#queueSeg').style.setProperty('--i', S.q === 'r' ? 0 : 1);
   document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-current', b.dataset.view === S.view ? 'page' : 'false'));
   $('#tabs').style.setProperty('--i', Math.max(0, VIEWS.indexOf(S.view)));
-  $('#fresh').textContent = `${num(D.meta.games[S.q])} parties ${S.q === 'r' ? 'classées' : 'en trophées'} · top mondial et France · ${D.meta.window_days} derniers jours · mis à jour ${ago(D.meta.generated)}`;
+  $('#fresh').textContent = `${num(D.meta.games[S.q])} parties ${S.q === 'r' ? 'classées' : 'en trophées'} · top mondial et France · ${D.meta.window_days} derniers jours · mis à jour ${ago(D.meta.generated)} · ${BUILD}`;
   const v = { maps: viewMaps, brawlers: viewBrawlers, draft: viewDraft, compte: viewCompte }[S.view] || viewMaps;
   const fid = ['search', 'mapFilter'].includes(document.activeElement?.id) ? document.activeElement.id : null;
   const focus = fid ? document.activeElement.selectionStart : null;
@@ -521,5 +523,15 @@ async function boot() {
   }
 }
 boot();
-if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+/* Updates: look for a new version at launch and whenever the app comes back to the foreground (iOS keeps home-screen
+   apps alive in the background), then reload as soon as the new service worker takes over. */
+if ('serviceWorker' in navigator) {
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !reloaded) { reloaded = true; location.reload(); } });
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+    reg.update().catch(() => {});
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+  }).catch(() => {}));
+}
 })();
