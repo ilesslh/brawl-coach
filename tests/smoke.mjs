@@ -58,6 +58,11 @@ try {
     await page.waitForSelector('.refresh', { timeout: 10000 });
     if (await page.locator('[data-action=review]').count()) { await page.tap('[data-action=review] >> nth=0'); await sheetOpen(); await closeSheet(); }
   });
+  await step('Mon compte : progression et graphiques', async () => {
+    await page.tap('[data-action=cview][data-k=progress]');
+    await page.waitForSelector('.chart svg', { timeout: 5000 });
+    await page.tap('[data-action=cview][data-k=bilan]'); await page.waitForSelector('.refresh');
+  });
   await step('Changement de file', async () => {
     await page.tap('#queueSeg [data-q=t]'); await page.waitForTimeout(400);
     await page.tap('#queueSeg [data-q=r]'); await page.waitForTimeout(400);

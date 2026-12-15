@@ -17,7 +17,9 @@ function viewCompte() {
       <div class="kpis"><div class="kpi"><small>Trophées</small><b>${num(pr.trophies)}</b><small>record ${num(pr.highest)}</small></div>
       <div class="kpi"><small>Win rate ${S.q === 'r' ? 'Classé' : 'Trophées'}</small><b class="wr ${hist.length ? wrCls(wins / hist.length) : 'mid'}">${hist.length ? pct(wins / hist.length) : '—'}</b><small>${hist.length} parties suivies</small></div>
       <div class="kpi"><small>Brawlers</small><b>${pr.brawlers?.length || 0}</b><small>${pr.brawlers?.filter(b => b.power >= 11).length || 0} niveau 11</small></div></div>
-      <div class="small muted">Historique gardé depuis le ${first ? esc(fmtDate(first)) : '—'} : le jeu n’en montre que 25, l’appli garde tout.</div></div>`;
+      <div class="small muted">Historique gardé depuis le ${first ? esc(fmtDate(first)) : '—'} : le jeu n’en montre que 25, l’appli garde tout.</div></div>
+    <div class="seg wide" role="group" aria-label="Affichage du compte"><button data-action="cview" data-k="bilan" aria-pressed="${S.cview !== 'progress'}">Bilan</button><button data-action="cview" data-k="progress" aria-pressed="${S.cview === 'progress'}">Progression</button></div>`;
+  if (S.cview === 'progress') return html + viewProgress(p, hist);
   html += refreshCard();
   if (hist[0]) html += lastGameCard(hist[0]);
   html += rotationRecos();

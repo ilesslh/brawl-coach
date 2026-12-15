@@ -10,10 +10,10 @@ import path from 'node:path';
 const SITE = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'site', 'js');
 
 function load() {
-  const ctx = vm.createContext({ window: {}, console });
-  const src = ['util', 'data', 'model'].map(f => fs.readFileSync(path.join(SITE, f + '.js'), 'utf8')).join('\n;\n');
+  const ctx = vm.createContext({ window: {}, console, document: { addEventListener() {}, querySelectorAll: () => [] } });
+  const src = ['util', 'data', 'model', 'progress'].map(f => fs.readFileSync(path.join(SITE, f + '.js'), 'utf8')).join('\n;\n');
   // expose the script-scoped bindings the tests need
-  vm.runInContext(src + '\n;globalThis.T = { D, S, Q, smooth, overall, mapWr, muWr, scoreOne, scorePicks, countersOf, likelyEnemies, review, verdict, tiers, SHRINK, CAP, img };', ctx);
+  vm.runInContext(src + '\n;globalThis.T = { D, S, Q, smooth, overall, mapWr, muWr, scoreOne, scorePicks, countersOf, likelyEnemies, review, verdict, tiers, SHRINK, CAP, img, nextUnlock, trophySeries, weeklyRates, niceTicks };', ctx);
   return ctx.T;
 }
 
@@ -108,4 +108,33 @@ test('tier list splits into S..D by rank', () => {
 test('image URLs are local, with the fallback chain to Brawlify then GitHub', () => {
   const T = load(); fixture(T);
   assert.equal(T.img.brawler(16000000), 'img/brawlers/borderless/16000000.png');
+});
+
+test('next unlock level: gadget 7, gears 8, star power 9, hypercharge 11', () => {
+  const T = load();
+  assert.equal(T.nextUnlock(6)[1], 'gadget');
+  assert.equal(T.nextUnlock(8)[1], 'star power');
+  assert.equal(T.nextUnlock(10)[1], 'hypercharge');
+  assert.equal(T.nextUnlock(11), null);
+});
+
+test('trophy curve is rebuilt backwards from the current total', () => {
+  const T = load();
+  const hist = [{ t: '20261210T120000.000Z', tc: 8 }, { t: '20261209T120000.000Z', tc: -5 }, { t: '20261208T120000.000Z' }];
+  const pts = T.trophySeries({ trophies: 1000 }, hist);
+  assert.equal(pts.map(p => p.v).join(), '997,992,1000');
+});
+
+test('weekly win rates group battles by Monday', () => {
+  const T = load(); fixture(T);
+  const h = (t, result) => ({ t, result, mode: 'gemGrab' });
+  const w = T.weeklyRates([h('20261214T100000.000Z', 'victory'), h('20261216T100000.000Z', 'defeat'), h('20261208T100000.000Z', 'victory')]);
+  assert.equal(w.length, 2);
+  assert.equal(w[1].g, 2); assert.equal(w[1].w, 1);
+});
+
+test('axis ticks are round numbers covering the range', () => {
+  const T = load();
+  assert.equal(T.niceTicks(21000, 23700).join(), '21000,22000,23000');
+  assert.equal(T.niceTicks(0, 1).join(), '0,0.25,0.5,0.75,1');
 });

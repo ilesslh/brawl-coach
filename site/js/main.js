@@ -1,7 +1,7 @@
 'use strict';
 /* Shell: render loop, sheets, event wiring, boot, service worker. */
 /* ---------- shell ---------- */
-const BUILD = 'v7'; /* keep in step with VERSION in sw.js */
+const BUILD = 'v8'; /* keep in step with VERSION in sw.js */
 const VIEWS = ['maps', 'brawlers', 'draft', 'compte'];
 const M = window.Motion || { enter() {}, openSheet() {}, closeSheet(w, d) { d?.(); }, haptic() {}, centerChips() {} };
 /* anim: 'soft' (cascade), 'none' (typing, background refresh) or { kind: 'view', dir } when switching tabs */
@@ -71,6 +71,7 @@ document.addEventListener('click', e => {
       if (h) { S.draft = { map: String(h.e), allies: (h.allies || []).map(String), enemies: (h.enemies || []).map(String), bans: [], owned: S.draft.owned }; saveDraft(); }
       closeSheet(); S.view = 'draft'; LS.set('view', 'draft'); window.scrollTo(0, 0); render({ kind: 'view', dir: -1 }); break;
     }
+    case 'cview': S.cview = t.dataset.k; LS.set('cview', S.cview); render(); break;
     case 'refresh': startRefresh(); break;
     case 'token': openSheet(tokenSheet); break;
     case 'token-save': { const v = ($('#ghToken')?.value || '').trim(); if (!v) return; LS.set('ghToken', v); closeSheet(); startRefresh(); break; }

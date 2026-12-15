@@ -7,7 +7,7 @@ const S = {
   mode: LS.get('mode', ''), bmode: LS.get('bmode', ''), bview: LS.get('bview', 'tiers'), mapScope: LS.get('mapScope', 'live'),
   mapSearch: '', mapSort: 'win', mpMode: '',
   draft: LS.get('draft', { map: null, allies: [], enemies: [], bans: [], owned: false }),
-  tag: LS.get('tag', null)
+  tag: LS.get('tag', null), cview: LS.get('cview', 'bilan')
 };
 const Q = () => D.stats[S.q];
 
