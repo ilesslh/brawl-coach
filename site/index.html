@@ -3,7 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#14112B">
+<meta name="theme-color" content="#14112B" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#F2F0FA" media="(prefers-color-scheme: light)">
+<meta name="format-detection" content="telephone=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -18,15 +20,20 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div class="scene" aria-hidden="true">
+  <div class="floor"></div>
+  <i class="orb o1"></i><i class="orb o2"></i><i class="orb o3"></i>
+  <i class="shard s1"></i><i class="shard s2"></i><i class="shard s3"></i><i class="shard s4"></i>
+</div>
 <div class="app">
   <header class="top">
-    <div class="brand">BRAWL<span>COACH</span></div>
+    <div class="brand" aria-label="Brawl Coach"><b>BRAWL</b><span>COACH</span></div>
     <div class="seg" id="queueSeg" role="group" aria-label="File de jeu">
       <button data-q="r">Classé</button><button data-q="t">Trophées</button>
     </div>
   </header>
   <div class="fresh" id="fresh"></div>
-  <main id="main"><div class="loading">Chargement des stats…</div></main>
+  <main id="main"><div class="loading"><i class="cube" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></i>Chargement des stats…</div></main>
 </div>
 <nav class="tabs" id="tabs">
   <button data-view="maps"><svg viewBox="0 0 24 24"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14"/></svg>Maps</button>
@@ -38,6 +45,7 @@
   <div class="backdrop" data-close></div>
   <div class="sheet" role="dialog" aria-modal="true" id="sheet"></div>
 </div>
+<script src="motion.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

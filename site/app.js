@@ -48,6 +48,7 @@ function av(id, cls = '') {
   const b = D.byId[id];
   return `<span class="av ${cls}"><img src="${img.brawler(id)}" alt="${esc(b?.name || '')}" loading="lazy" onerror="this.remove()">${esc((b?.name || '?').slice(0, 2))}</span>`;
 }
+const CUBE = '<i class="cube" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></i>';
 function wrCls(x) { return x >= 0.53 ? 'hi' : x <= 0.47 ? 'lo' : 'mid'; }
 
 /* Smoothed win rate: pulls small samples toward a prior (the brawler's overall rate) */
@@ -329,7 +330,7 @@ function viewDraft() {
   const res = draftScores().slice(0, 12);
   const ownAvail = !!D.players[S.tag]?.profile;
   return `<div class="section-head"><h1>Draft</h1><button class="link" data-action="draft-reset">Tout effacer</button></div>
-    <button class="card" data-action="pick-map" style="text-align:left;grid-template-columns:64px 1fr;align-items:center">
+    <button class="card pickmap" data-action="pick-map" style="text-align:left;grid-template-columns:64px 1fr;align-items:center">
       <span class="av" style="width:64px;height:64px">${d.map ? `<img src="${img.map(d.map)}" alt="" onerror="this.remove()">` : '?'}</span>
       <span><b>${ev ? esc(ev.map) : 'Choisir la map'}</b><div class="small muted">${ev ? modeIcon(ev.mode) + esc(modeName(ev.mode)) + ' · ' + num(mapGames(d.map)) + ' parties' : 'Les suggestions tiennent compte de la map'}</div></span></button>
     <div class="card"><h3>Ton équipe</h3><div class="slots">${slot(d.allies, 0, 'ally')}${slot(d.allies, 1, 'ally')}<div class="slot filled" style="border-color:var(--accent)"><span style="font-size:22px">★</span><span>Toi</span></div></div>
@@ -369,7 +370,7 @@ function viewCompte() {
   if (!S.tag) S.tag = tracked[0];
   const p = D.players[S.tag];
   const head = `<div class="section-head"><h1>Mon compte</h1>${tracked.length > 1 ? `<select id="tagSel" class="chip">${tracked.map(t => `<option value="${t}" ${t === S.tag ? 'selected' : ''}>#${t}</option>`).join('')}</select>` : ''}</div>`;
-  if (p === undefined) { loadPlayer(S.tag).then(render); return head + '<div class="loading">Chargement…</div>'; }
+  if (p === undefined) { loadPlayer(S.tag).then(() => render()); return head + `<div class="loading">${CUBE}Chargement…</div>`; }
   if (!p) return head + `<div class="card empty">Aucune donnée pour #${esc(S.tag || '')}. Le compte doit être ajouté dans config.json du collecteur.</div>`;
   const pr = p.profile || {};
   const hist = p.history.filter(h => queueOfType(h.type) === S.q && isDecided(h));
@@ -420,32 +421,50 @@ function rotationRecos() {
 }
 
 /* ---------- shell ---------- */
-function render() {
+const VIEWS = ['maps', 'brawlers', 'draft', 'compte'];
+const M = window.Motion || { enter() {}, openSheet() {}, closeSheet(w, d) { d?.(); }, haptic() {}, centerChips() {} };
+/* anim: 'soft' (cascade), 'none' (typing, background refresh) or { kind: 'view', dir } when switching tabs */
+function render(anim = 'soft') {
   if (!D.stats) return;
   document.querySelectorAll('#queueSeg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.q === S.q));
+  $('#queueSeg').style.setProperty('--i', S.q === 'r' ? 0 : 1);
   document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-current', b.dataset.view === S.view ? 'page' : 'false'));
+  $('#tabs').style.setProperty('--i', Math.max(0, VIEWS.indexOf(S.view)));
   $('#fresh').textContent = `${num(D.meta.games[S.q])} parties ${S.q === 'r' ? 'classées' : 'en trophées'} · top mondial et France · ${D.meta.window_days} derniers jours · mis à jour ${ago(D.meta.generated)}`;
   const v = { maps: viewMaps, brawlers: viewBrawlers, draft: viewDraft, compte: viewCompte }[S.view] || viewMaps;
   const fid = ['search', 'mapFilter'].includes(document.activeElement?.id) ? document.activeElement.id : null;
   const focus = fid ? document.activeElement.selectionStart : null;
-  $('#main').innerHTML = `<div style="display:grid;gap:14px">${v()}</div>`;
+  $('#main').innerHTML = `<div class="view">${v()}</div>`;
   if (fid && $('#' + fid)) { $('#' + fid).focus(); $('#' + fid).setSelectionRange(focus, focus); }
+  M.centerChips($('#main'));
+  M.enter($('#main').firstElementChild, anim);
 }
 let sheetFn = null;
-function openSheet(fn) { sheetFn = fn; $('#sheet').innerHTML = fn(); $('#sheetWrap').hidden = false; $('#sheet').scrollTop = 0; }
-function closeSheet() { $('#sheetWrap').hidden = true; sheetFn = null; }
+/* nav: true when moving to another brawler/map from inside an open sheet (content cascades in again) */
+function openSheet(fn, nav = false) {
+  const fresh = !sheetFn;
+  sheetFn = fn; $('#sheet').innerHTML = `<div class="grab" aria-hidden="true"></div>${fn()}`; $('#sheet').scrollTop = 0;
+  M.centerChips($('#sheet')); M.openSheet(fresh);
+  if (nav && !fresh) M.enter($('#sheet'), 'soft');
+}
+function closeSheet() { sheetFn = null; M.closeSheet(); }
+document.addEventListener('sheet:dismiss', closeSheet);
 function saveDraft() { LS.set('draft', S.draft); }
 
 document.addEventListener('click', e => {
   const t = e.target.closest('button, [data-close]');
   if (!t) return;
   if (t.hasAttribute('data-close')) return closeSheet();
-  if (t.dataset.q) { S.q = t.dataset.q; LS.set('q', S.q); render(); if (sheetFn) openSheet(sheetFn); return; }
-  if (t.dataset.view && t.closest('#tabs')) { S.view = t.dataset.view; LS.set('view', S.view); render(); window.scrollTo(0, 0); return; }
+  if (t.dataset.q) { if (S.q === t.dataset.q) return; S.q = t.dataset.q; LS.set('q', S.q); M.haptic(); render(); if (sheetFn) openSheet(sheetFn); return; }
+  if (t.dataset.view && t.closest('#tabs')) {
+    if (t.dataset.view === S.view) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    const dir = VIEWS.indexOf(t.dataset.view) - VIEWS.indexOf(S.view);
+    S.view = t.dataset.view; LS.set('view', S.view); M.haptic(); window.scrollTo(0, 0); render({ kind: 'view', dir }); return;
+  }
   const a = t.dataset.action, id = t.dataset.id;
   switch (a) {
-    case 'map': S.fam = familyOf(eventOf(id).mode); openSheet(() => mapSheet(id)); break;
-    case 'brawler': { const f = t.closest('#sheet') ? S.fam : t.closest('#main') && S.view === 'draft' && S.draft.map ? familyOf(eventOf(S.draft.map).mode) : 'general'; S.fam = f; openSheet(() => brawlerSheet(id, f)); break; }
+    case 'map': S.fam = familyOf(eventOf(id).mode); openSheet(() => mapSheet(id), true); break;
+    case 'brawler': { const f = t.closest('#sheet') ? S.fam : t.closest('#main') && S.view === 'draft' && S.draft.map ? familyOf(eventOf(S.draft.map).mode) : 'general'; S.fam = f; openSheet(() => brawlerSheet(id, f), true); break; }
     case 'fam': S.fam = t.dataset.k; { const top = $('#sheet').scrollTop; openSheet(() => brawlerSheet(id, S.fam)); $('#sheet').scrollTop = top; } break;
     case 'sort': S.sort = t.dataset.k; render(); break;
     case 'mode': S.mode = t.dataset.k; LS.set('mode', S.mode); render(); break;
@@ -462,21 +481,21 @@ document.addEventListener('click', e => {
       const k = t.dataset.kind, i = Number(t.dataset.i), list = k === 'ally' ? S.draft.allies : k === 'enemy' ? S.draft.enemies : S.draft.bans;
       if (id) list[i] = id; else list.splice(i, 1);
       for (let j = list.length - 1; j >= 0; j--) if (!list[j]) list.splice(j, 1);
-      saveDraft(); closeSheet(); render(); break;
+      saveDraft(); M.haptic(); closeSheet(); render(); break;
     }
     case 'draft-reset': S.draft = { map: null, allies: [], enemies: [], bans: [], owned: S.draft.owned }; saveDraft(); render(); break;
   }
 });
 document.addEventListener('input', e => {
-  if (e.target.id === 'search') { S.search = e.target.value; render(); }
-  if (e.target.id === 'mapFilter') { S.mapSearch = e.target.value; render(); }
+  if (e.target.id === 'search') { S.search = e.target.value; render('none'); }
+  if (e.target.id === 'mapFilter') { S.mapSearch = e.target.value; render('none'); }
   if (e.target.id === 'pickSearch' || e.target.id === 'mapSearch') {
     const q = e.target.value.toLowerCase().trim();
     document.querySelectorAll(e.target.id === 'pickSearch' ? '#pickGrid [data-name]' : '#mapRows [data-name]').forEach(el => { el.hidden = !!q && !el.dataset.name.includes(q); });
   }
 });
 document.addEventListener('change', e => {
-  if (e.target.id === 'ownedOnly') { S.draft.owned = e.target.checked; saveDraft(); render(); }
+  if (e.target.id === 'ownedOnly') { S.draft.owned = e.target.checked; saveDraft(); M.haptic(); render(); }
   if (e.target.id === 'tagSel') { S.tag = e.target.value; LS.set('tag', S.tag); render(); }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && sheetFn) closeSheet(); });
@@ -489,7 +508,7 @@ async function boot() {
     if (!S.tag || !(meta.tracked || []).includes(S.tag)) S.tag = (meta.tracked || [])[0] || null;
     if (S.q === 'r' && meta.games.r < 500 && meta.games.t > meta.games.r) S.q = 't';
     fetch('data/equip.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).then(x => { D.equip = x; }).catch(() => {});
-    if (S.tag) loadPlayer(S.tag).then(render);
+    if (S.tag) loadPlayer(S.tag).then(() => render(S.view === 'compte' ? 'soft' : 'none'));
     render();
   } catch (e) {
     $('#main').innerHTML = '<div class="card empty">Impossible de charger les stats. Vérifie ta connexion puis recharge la page.</div>';
