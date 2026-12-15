@@ -5,7 +5,8 @@
 3. Keep the full history of tracked players in store/players/<TAG>.json.
 4. Aggregate the last N days into site/data/*.json for the web app.
 
-Usage: python collector/run.py [--seed] [--no-collect]
+Usage: python collector/run.py [--seed] [--no-collect] [--players-only]
+  --players-only: refresh only the tracked accounts (a few API calls, ~1 min end to end), used after a session
 """
 import datetime as dt
 import gzip
@@ -208,7 +209,17 @@ def collect(api, seed=False):
         total += len(rows)
     log(f"nouvelles parties: {total} (appels API: {api.calls}, erreurs: {api.errors})")
 
-    # tracked players: profile + full history
+    update_tracked(api, tracked, personal_logs)
+
+    save_json(os.path.join(STORE, "events.json"), events)
+    save_json(os.path.join(STORE, "seen.json"), seen)
+
+    meta_src = {"brawlers": api.brawlers(), "rotation": api.rotation()}
+    save_json(os.path.join(STORE, "api_meta.json"), meta_src)
+
+
+def update_tracked(api, tracked, personal_logs):
+    """Tracked players: profile + full history (the game only shows the last 25 battles)."""
     for tag in tracked:
         prof = api.player(tag)
         path = os.path.join(STORE, "players", f"{tag}.json")
@@ -231,11 +242,39 @@ def collect(api, seed=False):
         save_json(path, data)
         log(f"joueur suivi {tag}: {len(data['history'])} parties en mémoire")
 
+
+
+def collect_players(api):
+    """Quick refresh of the tracked accounts only: their battle log feeds both their history and the shared store."""
+    events = load_json(os.path.join(STORE, "events.json"), {})
+    seen = load_json(os.path.join(STORE, "seen.json"), {})
+    tracked = [clean_tag(t) for t in CONFIG["tracked"]]
+    personal_logs, new_rows = {}, {}
+    for tag in tracked:
+        items = api.battlelog(tag) or []
+        personal_logs[tag] = items
+        for it in items:
+            ev = it.get("event") or {}
+            if ev.get("id") and ev.get("map"):
+                events[str(ev["id"])] = {"mode": ev.get("mode") or (it.get("battle") or {}).get("mode"), "map": ev["map"]}
+                if ev.get("modeId") is not None:
+                    events[str(ev["id"])]["mid"] = ev["modeId"]
+            n = normalise(it, tag)
+            if n and n[0] not in seen:
+                key, rec = n
+                seen[key] = rec["t"][:8]
+                new_rows.setdefault(rec["t"][:4] + "-" + rec["t"][4:6] + "-" + rec["t"][6:8], []).append(rec)
+    for day, rows in new_rows.items():
+        write_day(day, read_day(day) + rows)
+    update_tracked(api, tracked, personal_logs)
     save_json(os.path.join(STORE, "events.json"), events)
     save_json(os.path.join(STORE, "seen.json"), seen)
-
-    meta_src = {"brawlers": api.brawlers(), "rotation": api.rotation()}
-    save_json(os.path.join(STORE, "api_meta.json"), meta_src)
+    meta_src = load_json(os.path.join(STORE, "api_meta.json"), {})
+    rotation = api.rotation()
+    if rotation:
+        meta_src["rotation"] = rotation
+        save_json(os.path.join(STORE, "api_meta.json"), meta_src)
+    log(f"actualisation des comptes suivis : {sum(map(len, new_rows.values()))} nouvelles parties (appels API : {api.calls})")
 
 
 # ---------------------------------------------------------------- equipment
@@ -357,6 +396,7 @@ def aggregate():
         "brawlers": brawlers, "rotation": rotation, "modes": modes,
         "gears": load_json(os.path.join(STORE, "equip.json"), {}).get("gearIds", {}),
         "tracked": [clean_tag(t) for t in CONFIG["tracked"]],
+        "repo": os.environ.get("GITHUB_REPOSITORY"),
         "events": {e: events[e] for e in used if e in events},
     }
     save_json(os.path.join(SITE_DATA, "meta.json"), meta)
@@ -374,6 +414,8 @@ def aggregate():
 
 if __name__ == "__main__":
     args = set(sys.argv[1:])
-    if "--no-collect" not in args:
+    if "--players-only" in args:
+        collect_players(Api(load_token()))
+    elif "--no-collect" not in args:
         collect(Api(load_token()), seed="--seed" in args)
     aggregate()

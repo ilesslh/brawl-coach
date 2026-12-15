@@ -2,11 +2,16 @@ name: Collecte et déploiement
 
 on:
   schedule:
-    - cron: "17 * * * *"   # toutes les heures
+    - cron: "17 * * * *"          # collecte complète, toutes les heures
+    - cron: "2,32,47 * * * *"     # comptes suivis seulement (GitHub en saute souvent : le bouton Actualiser de l'appli complète)
   workflow_dispatch:
     inputs:
       seed:
         description: "Collecte large (3000 adversaires)"
+        type: boolean
+        default: false
+      compte:
+        description: "Seulement les comptes suivis (rapide, lancé par le bouton Actualiser de l'appli)"
         type: boolean
         default: false
   push:
@@ -51,6 +56,8 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" = "push" ]; then
             python collector/run.py --no-collect
+          elif [ "${{ inputs.compte }}" = "true" ] || [ "${{ github.event.schedule }}" = "2,32,47 * * * *" ]; then
+            python collector/run.py --players-only
           else
             python collector/run.py ${{ inputs.seed && '--seed' || '' }}
           fi

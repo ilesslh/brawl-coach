@@ -22,7 +22,7 @@ function haptic() {
 }
 
 /* ---------- staggered 3D entrances ---------- */
-const ITEMS = '.mapcard, .tierrow, .tcell, .kpi, .item, .modecell, .slot, .gcell, .rows > .row, .trow:not(.head), .mode-head, .notice';
+const ITEMS = '.qmap, .mapcard, .tierrow, .tcell, .kpi, .item, .modecell, .slot, .gcell, .rows > .row, .trow:not(.head), .mode-head, .notice';
 let batch = 0, batchFrame = 0;
 const io = 'IntersectionObserver' in window ? new IntersectionObserver(entries => {
   for (const en of entries) {
@@ -74,7 +74,7 @@ function countUp(scope) {
 }
 
 /* ---------- 3D tilt with specular glare (finger or mouse) ---------- */
-const TILT = '.mapcard, .tierrow, .kpi, .item, .modecell, .slot, .gcell .av, .tcell .av, .hero .av, .pickmap';
+const TILT = '.qmap .qthumb, .lastgame, .mapcard, .tierrow, .kpi, .item, .modecell, .slot, .gcell .av, .tcell .av, .hero .av, .pickmap';
 let tiltEl = null, touchDown = false, tiltFrame = 0, last = null;
 function untilt(el) {
   if (!el) return;
@@ -173,7 +173,7 @@ document.addEventListener('touchend', () => {
 
 /* ---------- keep a pressed chip visible in its horizontal strip ---------- */
 function centerChips(root) {
-  root.querySelectorAll('.chips.hscroll').forEach(strip => {
+  root.querySelectorAll('.hscroll').forEach(strip => {
     const on = strip.querySelector('[aria-pressed="true"]');
     if (on && on !== strip.firstElementChild) strip.scrollLeft = on.offsetLeft - strip.clientWidth / 2 + on.offsetWidth / 2;
   });

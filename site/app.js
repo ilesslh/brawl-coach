@@ -311,54 +311,113 @@ function stuffCard(id, fam) {
 }
 
 /* ---------- draft ---------- */
-function draftScores() {
-  const d = S.draft, taken = new Set([...d.allies, ...d.enemies, ...d.bans].map(String));
-  const own = d.owned ? owned() : null;
+/* Draft model. Estimated win rate = overall rate + map effect + each known enemy matchup + half of each ally synergy,
+   the sum shrunk by SHRINK and capped at ±CAP: the effects overlap and small samples are noisy, so adding them raw overshoots.
+   While enemy picks are still unknown, a brawler that one of the map's popular picks counters hard is penalised:
+   in a draft the other team will pick that counter. ctx = { map, allies, enemies, bans, own: Set|null } */
+const bname = id => D.byId[id]?.name || String(id);
+function likelyEnemies(map, exclude, n = 10) {
+  if (!map) return [];
+  return Object.keys(Q().be).filter(id => !exclude.has(id)).map(id => ({ id, g: Q().be[id]?.[map]?.[0] || 0 }))
+    .filter(x => x.g >= MIN_MAP).sort((a, b) => b.g - a.g).slice(0, n);
+}
+const SHRINK = 0.5, CAP = 0.1;
+function scoreOne(id, ctx, likely = [], unknown = 0) {
+  id = String(id);
+  const o = overall(id), parts = [];
+  const m = ctx.map ? mapWr(id, ctx.map) : null;
+  if (m && m.g >= 10) parts.push(['Map', m.s - o]);
+  for (const e of ctx.enemies || []) { const x = muWr(id, e); if (x && x.g >= 15) parts.push(['vs ' + bname(e), x.s - o]); }
+  for (const a of ctx.allies || []) { const x = syWr(id, a); if (x && x.g >= 15) parts.push(['avec ' + bname(a), (x.s - o) * 0.5]); }
+  if (unknown && likely.length) {
+    let worst = null;
+    for (const l of likely) {
+      if (l.id === id) continue;
+      const x = muWr(id, l.id);
+      if (x && x.g >= 10 && (!worst || x.s - o < worst.d)) worst = { id: l.id, d: x.s - o };
+    }
+    if (worst && worst.d < -0.02) parts.push(['contrable par ' + bname(worst.id), worst.d * 0.5 * unknown / 3]);
+  }
+  const shown = parts.map(([l, v]) => [l, v * SHRINK]);
+  const delta = Math.max(-CAP, Math.min(CAP, shown.reduce((t, [, v]) => t + v, 0)));
+  return { id, est: o + delta, o, parts: shown, conf: m?.g || 0 };
+}
+function scorePicks(ctx) {
+  const taken = new Set([...(ctx.allies || []), ...(ctx.enemies || []), ...(ctx.bans || [])].map(String));
+  const unknown = Math.max(0, 3 - (ctx.enemies || []).length);
+  const likely = unknown ? likelyEnemies(ctx.map, taken) : [];
   const out = [];
   for (const b of D.meta.brawlers) {
     const id = String(b.id);
-    if (taken.has(id) || games(id) < 30 || (own && !own.has(id))) continue;
-    const o = overall(id), parts = [];
-    let est = o;
-    const m = d.map ? mapWr(id, d.map) : null;
-    if (m && m.g >= 3) { est += m.s - o; parts.push(['Map', m.s - o]); }
-    for (const e of d.enemies) { const x = muWr(id, e); if (x && x.g >= 5) { est += x.s - o; parts.push(['vs ' + (D.byId[e]?.name || e), x.s - o]); } }
-    for (const a of d.allies) { const x = syWr(id, a); if (x && x.g >= 5) { est += (x.s - o) * 0.5; parts.push(['avec ' + (D.byId[a]?.name || a), (x.s - o) * 0.5]); } }
-    out.push({ id, est, o, parts, conf: (m?.g || 0) });
+    if (taken.has(id) || games(id) < 100 || (ctx.own && !ctx.own.has(id))) continue;
+    out.push(scoreOne(id, ctx, likely, unknown));
   }
   return out.sort((a, b) => b.est - a.est);
+}
+function draftScores() { const d = S.draft; return scorePicks({ ...d, own: d.owned ? owned() : null }); }
+/* Best answers to one enemy brawler, by smoothed matchup win rate */
+function countersOf(enemy, ctx, n = 3) {
+  const taken = new Set([...(ctx.allies || []), ...(ctx.enemies || []), ...(ctx.bans || [])].map(String));
+  return D.meta.brawlers.map(b => String(b.id)).filter(id => !taken.has(id) && (!ctx.own || ctx.own.has(id)))
+    .map(id => ({ id, ...muWr(id, enemy) })).filter(x => x.g >= 15).sort((a, b) => b.s - a.s).slice(0, n);
+}
+const reasons = parts => parts.map(([l, v]) => `<span class="${v >= 0 ? 'p' : 'n'}">${esc(l)} ${signed(v)}</span>`).join('') || '<span>moyenne générale</span>';
+/* Ranked draft goes 1-2-2-1: what to aim for depends on how many enemy picks are already known */
+function draftHint(d) {
+  const n = d.enemies.length;
+  if (!d.map) return 'Choisis la map : c’est elle qui compte le plus.';
+  if (n === 0) return 'Pas encore de pick adverse : prends un brawler solide sur la map et peu contrable, ils choisiront après toi.';
+  if (n < 3) return 'Contre leurs premiers picks, sans te rendre trop contrable par ceux qui restent.';
+  return 'Leur équipe est connue : contre-la directement.';
 }
 function viewDraft() {
   const d = S.draft, ev = d.map ? eventOf(d.map) : null;
   const slot = (list, i, kind) => {
     const id = list[i];
-    return `<button class="slot ${kind} ${id ? 'filled' : ''}" data-action="slot" data-kind="${kind}" data-i="${i}">${id ? av(id) + `<span>${esc(D.byId[id]?.name)}</span>` : `<span style="font-size:22px">+</span><span>${kind === 'ally' ? 'Allié' : 'Ennemi'}</span>`}</button>`;
+    return `<button class="slot ${kind} ${id ? 'filled' : ''}" data-action="slot" data-kind="${kind}" data-i="${i}">${id ? av(id) + `<span>${esc(bname(id))}</span>` : `<span style="font-size:22px">+</span><span>${kind === 'ally' ? 'Allié' : 'Ennemi'}</span>`}</button>`;
   };
-  const res = draftScores().slice(0, 12);
+  const own = d.owned ? owned() : null;
+  const ctx = { ...d, own };
+  const res = draftScores().slice(0, 10);
   const ownAvail = !!D.players[S.tag]?.profile;
+  const quick = mapList(S.q === 't' ? 'live' : 'all').filter(m => !isShowdown(m.mode)).slice(0, 14);
+  const counterCard = d.enemies.length ? `<div class="card"><div class="section-head"><h3>Counters par adversaire</h3><span class="small muted">${own ? 'parmi tes brawlers' : 'tous les brawlers'}</span></div><div class="rows">
+    ${d.enemies.map(e => { const c = countersOf(e, ctx); return `<div class="row ctr"><span class="ctr-vs">${av(e, 'sm')}<span class="small muted">contre<br><b>${esc(bname(e))}</b></span></span>
+      <span class="picks">${c.map(x => `<button class="pick" data-action="brawler" data-id="${x.id}">${av(x.id, 'sm')}<span class="wr ${wrCls(x.s)}">${Math.round(x.s * 100)}%</span></button>`).join('') || '<span class="small muted">Pas assez de données</span>'}</span></div>`; }).join('')}</div></div>` : '';
   return `<div class="section-head"><h1>Draft</h1><button class="link" data-action="draft-reset">Tout effacer</button></div>
+    ${quick.length ? `<div class="qmaps hscroll" role="group" aria-label="Map rapide">${quick.map(m => `<button class="qmap" data-action="set-map" data-id="${esc(m.id)}" aria-pressed="${String(d.map) === String(m.id)}"><span class="qthumb"><img src="${img.map(m.id)}" alt="" loading="lazy" onerror="imgFallback(this)">${modeIcon(m.mode, 'mico badge')}</span><span class="qname">${esc(m.map)}</span></button>`).join('')}
+      <button class="qmap more" data-action="pick-map"><span class="qthumb">…</span><span class="qname">Autre map</span></button></div>` : ''}
     <button class="card pickmap" data-action="pick-map" style="text-align:left;grid-template-columns:64px 1fr;align-items:center">
       <span class="av" style="width:64px;height:64px">${d.map ? `<img src="${img.map(d.map)}" alt="" onerror="imgFallback(this)">` : '?'}</span>
       <span><b>${ev ? esc(ev.map) : 'Choisir la map'}</b><div class="small muted">${ev ? modeIcon(ev.mode) + esc(modeName(ev.mode)) + ' · ' + num(mapGames(d.map)) + ' parties' : 'Les suggestions tiennent compte de la map'}</div></span></button>
-    <div class="card"><h3>Ton équipe</h3><div class="slots">${slot(d.allies, 0, 'ally')}${slot(d.allies, 1, 'ally')}<div class="slot filled" style="border-color:var(--accent)"><span style="font-size:22px">★</span><span>Toi</span></div></div>
-      <h3>En face</h3><div class="slots">${slot(d.enemies, 0, 'enemy')}${slot(d.enemies, 1, 'enemy')}${slot(d.enemies, 2, 'enemy')}</div>
-      <div class="section-head"><span class="small muted">Bans : ${d.bans.length ? d.bans.map(b => esc(D.byId[b]?.name)).join(', ') : 'aucun'}</span><button class="link" data-action="slot" data-kind="ban" data-i="${d.bans.length}">+ Ban</button></div>
-      ${ownAvail ? `<label class="small" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="ownedOnly" ${d.owned ? 'checked' : ''}> Seulement mes brawlers niveau 9+</label>` : ''}
+    <div class="card"><h3>En face</h3><div class="slots">${slot(d.enemies, 0, 'enemy')}${slot(d.enemies, 1, 'enemy')}${slot(d.enemies, 2, 'enemy')}</div>
+      <h3>Ton équipe</h3><div class="slots">${slot(d.allies, 0, 'ally')}${slot(d.allies, 1, 'ally')}<div class="slot filled me"><span style="font-size:22px">★</span><span>Toi</span></div></div>
+      <div class="section-head"><span class="small muted">Bans : ${d.bans.length ? d.bans.map(b => esc(bname(b))).join(', ') : 'aucun'}</span><button class="link" data-action="slot" data-kind="ban" data-i="${d.bans.length}">+ Ban</button></div>
+      ${ownAvail ? `<label class="toggle small"><input type="checkbox" id="ownedOnly" ${d.owned ? 'checked' : ''}> Seulement mes brawlers niveau 9+</label>` : ''}
     </div>
+    <div class="notice hint">${esc(draftHint(d))}</div>
     <div class="card"><div class="section-head"><h3>Meilleurs picks</h3><span class="small muted">win rate estimé</span></div><div class="rows">
     ${res.map((x, i) => `<button class="row" data-action="brawler" data-id="${x.id}"><span style="display:flex;gap:10px;align-items:center"><span class="muted small" style="width:18px">${i + 1}</span>${av(x.id, 'sm')}</span>
-      <span style="min-width:0"><div class="name">${esc(D.byId[x.id]?.name)}</div><div class="reason">${x.parts.map(([l, v]) => `<span class="${v >= 0 ? 'p' : 'n'}">${esc(l)} ${signed(v)}</span>`).join('') || '<span>moyenne générale</span>'}</div></span>
-      <span class="right"><span class="score wr ${wrCls(x.est)}">${Math.round(x.est * 100)}%</span></span></button>`).join('')}
-    </div></div>`;
+      <span style="min-width:0"><div class="name">${esc(bname(x.id))}</div><div class="reason">${reasons(x.parts)}</div></span>
+      <span class="right"><span class="score wr ${wrCls(x.est)}">${Math.round(x.est * 100)}%</span></span></button>`).join('') || '<div class="muted small">Aucun brawler disponible.</div>'}
+    </div></div>
+    ${counterCard}`;
 }
+/* Brawler picker: the map's most played brawlers and your recent picks first, then everyone; type to filter, Enter picks */
 function pickerSheet(kind, i) {
   const title = kind === 'ally' ? 'Choisir un allié' : kind === 'enemy' ? 'Choisir un ennemi' : 'Bannir un brawler';
   const cur = kind === 'ally' ? S.draft.allies[i] : kind === 'enemy' ? S.draft.enemies[i] : null;
+  const taken = new Set([...S.draft.allies, ...S.draft.enemies, ...S.draft.bans].map(String));
   const list = [...D.meta.brawlers].sort((a, b) => a.name.localeCompare(b.name));
+  const cell = id => `<button class="gcell" data-action="pick" data-kind="${kind}" data-i="${i}" data-id="${id}" data-name="${esc(bname(id).toLowerCase())}" ${taken.has(String(id)) ? 'data-taken' : ''}>${av(id)}<span class="nm">${esc(bname(id))}</span></button>`;
+  const popular = S.draft.map ? likelyEnemies(S.draft.map, taken, 12).map(x => x.id) : [];
+  const recent = LS.get('recent', []).filter(id => D.byId[id] && !taken.has(String(id))).slice(0, 8);
+  const section = (label, ids) => ids.length ? `<div class="quick"><div class="small muted">${label}</div><div class="grid">${ids.map(cell).join('')}</div></div>` : '';
   return `<div class="sheet-head"><h2>${title}</h2><button class="x" data-close aria-label="Fermer">×</button></div>
-    <input class="search" id="pickSearch" placeholder="Rechercher" aria-label="Rechercher un brawler">
-    ${cur ? `<button class="btn ghost" data-action="pick" data-kind="${kind}" data-i="${i}" data-id="">Retirer ${esc(D.byId[cur]?.name)}</button>` : ''}
-    <div class="grid" id="pickGrid">${list.map(b => `<button class="gcell" data-action="pick" data-kind="${kind}" data-i="${i}" data-id="${b.id}" data-name="${esc(b.name.toLowerCase())}">${av(b.id)}<span class="nm">${esc(b.name)}</span></button>`).join('')}</div>`;
+    <input class="search" id="pickSearch" placeholder="Rechercher (Entrée pour choisir)" aria-label="Rechercher un brawler" enterkeyhint="done" autocomplete="off" autocorrect="off" spellcheck="false">
+    ${cur ? `<button class="btn ghost" data-action="pick" data-kind="${kind}" data-i="${i}" data-id="">Retirer ${esc(bname(cur))}</button>` : ''}
+    <div id="pickWrap">${section('Les plus joués sur cette map', popular)}${section('Récents', recent)}
+    <div class="small muted quick">Tous les brawlers</div><div class="grid" id="pickGrid">${list.map(b => cell(b.id)).join('')}</div></div>`;
 }
 function mapPickerSheet() {
   const every = Object.entries(Q().ev).sort((a, b) => b[1] - a[1]).map(([id, g]) => ({ id, g, ...eventOf(id) })).filter(x => x.map);
@@ -389,6 +448,8 @@ function viewCompte() {
       <div class="kpi"><small>Win rate ${S.q === 'r' ? 'Classé' : 'Trophées'}</small><b class="wr ${hist.length ? wrCls(wins / hist.length) : 'mid'}">${hist.length ? pct(wins / hist.length) : '—'}</b><small>${hist.length} parties suivies</small></div>
       <div class="kpi"><small>Brawlers</small><b>${pr.brawlers?.length || 0}</b><small>${pr.brawlers?.filter(b => b.power >= 11).length || 0} niveau 11</small></div></div>
       <div class="small muted">Historique gardé depuis le ${first ? esc(fmtDate(first)) : '—'} : le jeu n’en montre que 25, l’appli garde tout.</div></div>`;
+  html += refreshCard();
+  if (hist[0]) html += lastGameCard(hist[0]);
   html += rotationRecos();
   if (!hist.length) return html + `<div class="card empty">Pas encore de parties ${S.q === 'r' ? 'classées' : 'en trophées'} enregistrées. Change de file en haut, ou joue quelques parties.</div>`;
 
@@ -405,12 +466,152 @@ function viewCompte() {
   const byM = {};
   for (const h of hist) { const x = byM[h.mode] ||= { g: 0, w: 0 }; x.g++; x.w += isWin(h) ? 1 : 0; }
   html += `<div class="card"><h3>Par mode</h3><div class="rows">${Object.entries(byM).sort((a, b) => b[1].g - a[1].g).map(([m, x]) => `<div class="row">${modePill(m)}<span><div class="bar"><i style="width:${x.w / x.g * 100}%"></i></div></span><span class="right"><span class="wr ${wrCls(x.w / x.g)}">${pct(x.w / x.g)}</span><span class="small muted">${x.g} parties</span></span></div>`).join('')}</div></div>`;
+  html += trendsCard(hist, wins / hist.length);
   html += `<div class="card"><h3>Tes brawlers</h3><div class="rows">${rowsB.slice(0, 15).map(cmp).join('')}</div></div>`;
-  html += `<div class="card"><h3>Dernières parties</h3><div class="rows">${hist.slice(0, 20).map(h => `<div class="row"><span style="display:flex;gap:8px;align-items:center"><span class="res ${isWin(h) ? 'v' : 'd'}"></span>${av(h.brawler, 'sm')}</span>
+  html += `<div class="card"><div class="section-head"><h3>Dernières parties</h3><span class="small muted">touche une partie pour son bilan</span></div><div class="rows">${hist.slice(0, 20).map(h => `<button class="row" data-action="review" data-id="${esc(h.t)}"><span style="display:flex;gap:8px;align-items:center"><span class="res ${isWin(h) ? 'v' : 'd'}"></span>${av(h.brawler, 'sm')}</span>
     <span style="min-width:0"><div class="name">${esc(h.map || '')}</div><div class="sub">${modeIcon(h.mode)}${esc(modeName(h.mode))}${h.rank ? ' · ' + h.rank + 'e' : ''}${h.star ? ' · ★ star player' : ''}${h.enemies?.length ? ' · contre ' + h.enemies.map(e => esc(D.byId[e]?.name || '')).join(', ') : ''}</div></span>
-    <span class="right small">${h.tc ? `<span class="wr ${h.tc > 0 ? 'hi' : 'lo'}">${h.tc > 0 ? '+' : ''}${h.tc}</span>` : ''}<span class="muted">${esc(fmtDate(h.t))}</span></span></div>`).join('')}</div></div>`;
+    <span class="right small">${h.tc ? `<span class="wr ${h.tc > 0 ? 'hi' : 'lo'}">${h.tc > 0 ? '+' : ''}${h.tc}</span>` : ''}<span class="muted">${esc(fmtDate(h.t))}</span></span></button>`).join('')}</div></div>`;
   return html;
 }
+/* ---------- post-game review ---------- */
+const battleDate = t => new Date(t.replace(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2}).*$/, '$1-$2-$3T$4:$5:$6Z'));
+const is3v3 = h => h.enemies?.length === 3 && h.allies?.length === 2;
+/* With hindsight (all picks known): how your pick scored, and what scored best among your brawlers */
+function review(h) {
+  const ctx = { map: String(h.e), allies: (h.allies || []).map(String), enemies: (h.enemies || []).map(String), bans: [], own: owned() };
+  const mine = scoreOne(h.brawler, ctx);
+  const best = scorePicks({ ...ctx, allies: ctx.allies }).filter(x => x.id !== String(h.brawler)).slice(0, 3);
+  const o = overall(h.brawler);
+  const hardest = ctx.enemies.map(e => ({ e, x: muWr(String(h.brawler), e) })).filter(y => y.x && y.x.g >= 10)
+    .sort((a, b) => a.x.s - b.x.s)[0];
+  return { ctx, mine, best, hardest: hardest && hardest.x.s < o ? hardest : null, gap: best[0] ? best[0].est - mine.est : 0 };
+}
+function verdict(r, win) {
+  if (!r.best.length) return 'Pas assez de données pour juger ce pick.';
+  if (r.gap < 0.02) return 'Bon pick : c’était un des meilleurs choix possibles parmi tes brawlers.';
+  if (r.gap < 0.05) return 'Pick correct, mais il y avait un peu mieux.';
+  const alt = `${bname(r.best[0].id)} aurait eu environ ${Math.round(r.gap * 100)} points de win rate en plus`;
+  return win ? `Gagné malgré un pick risqué : ${alt}.` : `Il y avait nettement mieux : ${alt}.`;
+}
+function lastGameCard(h) {
+  const win = isWin(h), r = is3v3(h) ? review(h) : null;
+  return `<button class="card lastgame ${win ? 'won' : 'lost'}" data-action="review" data-id="${esc(h.t)}">
+    <div class="section-head"><h3>Dernière partie</h3><span class="small muted">${esc(ago(battleDate(h.t).toISOString()))}</span></div>
+    <div class="lg-body">${av(h.brawler)}<span style="min-width:0"><b class="lg-res">${win ? 'Victoire' : 'Défaite'}</b>${h.tc ? ` <span class="wr ${h.tc > 0 ? 'hi' : 'lo'}">${h.tc > 0 ? '+' : ''}${h.tc}</span>` : ''}
+      <div class="small muted">${modeIcon(h.mode)}${esc(h.map || '')}</div></span></div>
+    ${r ? `<div class="small">${esc(verdict(r, win))}</div>` : ''}<span class="link small">Voir le bilan →</span></button>`;
+}
+function reviewSheet(t) {
+  const h = D.players[S.tag]?.history.find(x => x.t === t);
+  if (!h) return `<div class="sheet-head"><h2>Partie introuvable</h2><button class="x" data-close aria-label="Fermer">×</button></div>`;
+  const win = isWin(h);
+  const team = (ids, cls) => `<div class="team ${cls}">${ids.map(id => `<button class="tcell" data-action="brawler" data-id="${id}">${av(id, 'sm')}<span class="small">${esc(bname(id))}</span></button>`).join('')}</div>`;
+  let html = `<div class="sheet-head"><div class="hero">${modeIcon(h.mode, 'mico xl')}<div><h2>${win ? 'Victoire' : 'Défaite'}${h.rank ? ' · ' + h.rank + 'e' : ''}</h2>
+      <div class="small muted">${esc(h.map || '')} · ${esc(modeName(h.mode))} · ${esc(fmtDate(h.t))}${h.tc ? ` · ${h.tc > 0 ? '+' : ''}${h.tc} trophées` : ''}${h.star ? ' · ★ star player' : ''}</div></div></div><button class="x" data-close aria-label="Fermer">×</button></div>`;
+  if (!is3v3(h)) {
+    const own = owned(), top = h.e ? topOnMap(String(h.e), 40).filter(x => !own || own.has(x.id)).slice(0, 5) : [];
+    return html + `<div class="card"><h3>Ton brawler</h3><div class="rows">${rowOf(h.brawler, mapWr(String(h.brawler), String(h.e)))}</div></div>
+      <div class="card"><h3>Les meilleurs ici parmi tes brawlers</h3><div class="rows">${top.map(x => rowOf(x.id, x)).join('') || '<div class="muted small">Pas assez de données.</div>'}</div></div>`;
+  }
+  const r = review(h);
+  html += `<div class="card"><div class="vs">${team([h.brawler, ...h.allies], 'ally')}<span class="vs-mark">VS</span>${team(h.enemies, 'enemy')}</div></div>
+    <div class="notice ${r.gap < 0.02 ? 'good' : r.gap < 0.05 ? '' : 'bad'}">${esc(verdict(r, win))}</div>
+    <div class="card"><h3>Ton pick</h3><div class="rows"><button class="row" data-action="brawler" data-id="${h.brawler}">${av(h.brawler, 'sm')}<span style="min-width:0"><div class="name">${esc(bname(h.brawler))}</div><div class="reason">${reasons(r.mine.parts)}</div></span><span class="right"><span class="score wr ${wrCls(r.mine.est)}">${Math.round(r.mine.est * 100)}%</span></span></button></div>
+      ${r.hardest ? `<div class="small muted">Matchup le plus dur : ${esc(bname(r.hardest.e))}, ${pct(r.hardest.x.s)} de victoires face à lui.</div>` : ''}</div>
+    <div class="card"><div class="section-head"><h3>Avec le recul, les meilleurs choix</h3><span class="small muted">${r.ctx.own ? 'parmi tes brawlers 9+' : 'tous les brawlers'}</span></div><div class="rows">
+      ${r.best.map(x => `<button class="row" data-action="brawler" data-id="${x.id}">${av(x.id, 'sm')}<span style="min-width:0"><div class="name">${esc(bname(x.id))}</div><div class="reason">${reasons(x.parts)}</div></span><span class="right"><span class="score wr ${wrCls(x.est)}">${Math.round(x.est * 100)}%</span></span></button>`).join('')}</div></div>
+    <button class="btn" data-action="redraft" data-id="${esc(h.t)}">Rejouer ce draft</button>
+    <div class="muted small">Win rate estimé avec toutes les équipes connues ; pendant le draft tu n’avais pas forcément toutes ces infos.</div>`;
+  return html;
+}
+const rowOf = (id, x) => `<button class="row" data-action="brawler" data-id="${id}">${av(id, 'sm')}<span style="min-width:0"><div class="name">${esc(bname(id))}</div><div class="sub">${x ? num(x.g) + ' parties sur cette map' : 'pas assez de données'}</div></span><span class="right">${x ? `<span class="wr ${wrCls(x.s)}">${pct(x.s)}</span>` : ''}</span></button>`;
+/* Enemy brawlers and maps you lose to most, compared with your own average */
+function trendsCard(hist, base) {
+  const byE = {}, byMap = {};
+  for (const h of hist) {
+    const w = isWin(h) ? 1 : 0;
+    for (const e of h.enemies || []) { const x = byE[e] ||= { g: 0, w: 0 }; x.g++; x.w += w; }
+    if (h.e && h.map) { const x = byMap[h.e] ||= { g: 0, w: 0, map: h.map, mode: h.mode }; x.g++; x.w += w; }
+  }
+  const worst = (o, min) => Object.entries(o).filter(([, x]) => x.g >= min && x.w / x.g < base - 0.05).sort((a, b) => a[1].w / a[1].g - b[1].w / b[1].g).slice(0, 4);
+  const en = worst(byE, 4), mp = worst(byMap, 3);
+  if (!en.length && !mp.length) return '';
+  const line = (x, label) => `<span class="right"><span class="wr ${wrCls(x.w / x.g)}">${pct(x.w / x.g)}</span><span class="small muted">${x.g} ${label}</span></span>`;
+  return `<div class="two">
+    <div class="card"><h3>Tes bêtes noires</h3><div class="muted small">Brawlers adverses contre qui tu perds le plus.</div><div class="rows">${en.map(([id, x]) => `<button class="row" data-action="brawler" data-id="${id}">${av(id, 'sm')}<span style="min-width:0"><div class="name">${esc(bname(id))}</div><div class="sub">${(c => c ? 'à contrer avec ' + esc(c) : '')(countersOf(id, { own: owned() }, 2).map(c => bname(c.id)).join(', '))}</div></span>${line(x, 'parties')}</button>`).join('') || '<div class="muted small">Rien qui ressorte.</div>'}</div></div>
+    <div class="card"><h3>Maps difficiles</h3><div class="muted small">Sous ta moyenne (${pct(base)}).</div><div class="rows">${mp.map(([e, x]) => `<button class="row" data-action="map" data-id="${esc(e)}"><span class="av sm"><img src="${img.map(e)}" alt="" loading="lazy" onerror="imgFallback(this)"></span><span style="min-width:0"><div class="name">${esc(x.map)}</div><div class="sub">${modeIcon(x.mode)}${esc(modeName(x.mode))}</div></span>${line(x, 'parties')}</button>`).join('') || '<div class="muted small">Rien qui ressorte.</div>'}</div></div></div>`;
+}
+
+/* ---------- on-demand refresh: starts the "comptes suivis" collection on GitHub Actions ---------- */
+const REFRESH = { state: 'idle', t0: 0, msg: '' };
+function ghRepo() {
+  if (D.meta.repo) return D.meta.repo;
+  const name = location.pathname.split('/')[1];
+  return location.hostname.endsWith('.github.io') && name ? `${location.hostname.split('.')[0]}/${name}` : null;
+}
+function refreshCard() {
+  const busy = REFRESH.state === 'running';
+  const secs = busy ? Math.round((Date.now() - REFRESH.t0) / 1000) : 0;
+  return `<div class="card refresh"><div class="section-head"><h3>Actualiser</h3><span class="small muted" id="dataAge">données ${esc(ago(D.meta.generated))}</span></div>
+    <div class="small muted">Après une session, récupère tes dernières parties (l’API les donne une fois la partie finie, en ~2 min).</div>
+    <button class="btn ${busy ? 'busy' : ''}" data-action="refresh" ${busy ? 'disabled' : ''}>${busy ? `${CUBE}<span id="refreshTxt">Collecte en cours… ${secs} s</span>` : 'Actualiser mon compte'}</button>
+    ${REFRESH.msg ? `<div class="small ${REFRESH.state === 'error' ? 'bad-txt' : 'muted'}">${esc(REFRESH.msg)}</div>` : ''}
+    ${LS.get('ghToken', '') ? '<button class="link small" data-action="token">Gérer le jeton GitHub</button>' : ''}</div>`;
+}
+function tokenSheet() {
+  const has = !!LS.get('ghToken', '');
+  return `<div class="sheet-head"><h2>Autoriser l’actualisation</h2><button class="x" data-close aria-label="Fermer">×</button></div>
+    <div class="small">Le bouton lance la collecte de ton compte sur GitHub. Il faut pour ça un jeton GitHub limité à ce dépôt, à créer une seule fois :</div>
+    <ol class="steps small">
+      <li>Ouvre <a class="ext" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">github.com › Nouveau jeton ↗</a></li>
+      <li>Nom : <b>Brawl Coach</b>, expiration : 1 an</li>
+      <li>Repository access : <b>Only select repositories</b> › <b>${esc(ghRepo() || 'brawl-coach')}</b></li>
+      <li>Permissions › Repository › <b>Actions : Read and write</b> (rien d’autre)</li>
+      <li>Génère le jeton et colle-le ici</li></ol>
+    <input class="search plain" id="ghToken" type="password" placeholder="github_pat_…" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Jeton GitHub">
+    <button class="btn" data-action="token-save">Enregistrer et actualiser</button>
+    ${has ? '<button class="btn ghost" data-action="token-del">Supprimer le jeton de cet appareil</button>' : ''}
+    <div class="muted small">Le jeton reste uniquement sur cet appareil. Il ne permet que de lancer ou voir les collectes de ce dépôt.</div>`;
+}
+let refreshTimer = null;
+async function startRefresh() {
+  const token = LS.get('ghToken', ''), repo = ghRepo();
+  if (!token || !repo) return openSheet(tokenSheet);
+  REFRESH.state = 'running'; REFRESH.t0 = Date.now(); REFRESH.msg = ''; render('none');
+  const before = D.meta.generated;
+  try {
+    const r = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/collect.yml/dispatches`, {
+      method: 'POST', headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' },
+      body: JSON.stringify({ ref: 'main', inputs: { compte: 'true' } })
+    });
+    if (r.status === 401 || r.status === 403 || r.status === 404) { REFRESH.state = 'error'; REFRESH.msg = 'GitHub refuse le jeton (expiré, ou sans la permission Actions).'; render('none'); return openSheet(tokenSheet); }
+    if (!r.ok) throw new Error(r.status);
+  } catch (e) { REFRESH.state = 'error'; REFRESH.msg = 'Impossible de joindre GitHub. Vérifie ta connexion.'; return render('none'); }
+  clearInterval(refreshTimer);
+  let n = 0;
+  refreshTimer = setInterval(async () => {
+    n++;
+    const el = $('#refreshTxt'); if (el) el.textContent = `Collecte en cours… ${Math.round((Date.now() - REFRESH.t0) / 1000)} s`;
+    if (n % 5) return;   /* tick every second, check the data every 5 s */
+    try {
+      const meta = await fetch('data/meta.json', { cache: 'no-store' }).then(r => r.json());
+      if (meta.generated !== before) { clearInterval(refreshTimer); await reloadData(meta); REFRESH.state = 'idle'; REFRESH.msg = ''; M.haptic(); toast('Compte à jour'); render(); return; }
+    } catch (e) {}
+    if (Date.now() - REFRESH.t0 > 7 * 60000) { clearInterval(refreshTimer); REFRESH.state = 'error'; REFRESH.msg = 'Toujours rien après 7 min : GitHub est peut-être lent, réessaie plus tard.'; render('none'); }
+  }, 1000);
+}
+async function reloadData(meta) {
+  const stats = await fetch('data/stats.json', { cache: 'no-store' }).then(r => r.json());
+  D.meta = meta; D.stats = stats; D.players = {};
+  for (const b of meta.brawlers) D.byId[b.id] = b;
+  if (S.tag) await loadPlayer(S.tag);
+}
+function toast(msg) {
+  const t = $('#toast'); if (!t) return;
+  t.textContent = msg; t.hidden = false; t.classList.remove('show'); void t.offsetWidth; t.classList.add('show');
+  clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 2600);
+}
+
 function fmtDate(t) { const d = new Date(t.replace(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2}).*$/, '$1-$2-$3T$4:$5:$6Z')); return d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }); }
 function rotationRecos() {
   const own = owned();
@@ -428,7 +629,7 @@ function rotationRecos() {
 }
 
 /* ---------- shell ---------- */
-const BUILD = 'v6'; /* keep in step with VERSION in sw.js */
+const BUILD = 'v7'; /* keep in step with VERSION in sw.js */
 const VIEWS = ['maps', 'brawlers', 'draft', 'compte'];
 const M = window.Motion || { enter() {}, openSheet() {}, closeSheet(w, d) { d?.(); }, haptic() {}, centerChips() {} };
 /* anim: 'soft' (cascade), 'none' (typing, background refresh) or { kind: 'view', dir } when switching tabs */
@@ -453,6 +654,7 @@ function openSheet(fn, nav = false) {
   const fresh = !sheetFn;
   sheetFn = fn; $('#sheet').innerHTML = `<div class="grab" aria-hidden="true"></div>${fn()}`; $('#sheet').scrollTop = 0;
   M.centerChips($('#sheet')); M.openSheet(fresh);
+  $('#sheet').scrollTop = 0;   /* again once visible: a hidden element ignores it and may keep the last sheet's offset */
   if (nav && !fresh) M.enter($('#sheet'), 'soft');
 }
 function closeSheet() { sheetFn = null; M.closeSheet(); }
@@ -487,10 +689,20 @@ document.addEventListener('click', e => {
     case 'slot': { const k = t.dataset.kind, i = Number(t.dataset.i); openSheet(() => pickerSheet(k, i)); break; }
     case 'pick': {
       const k = t.dataset.kind, i = Number(t.dataset.i), list = k === 'ally' ? S.draft.allies : k === 'enemy' ? S.draft.enemies : S.draft.bans;
-      if (id) list[i] = id; else list.splice(i, 1);
+      if (id) { list[i] = id; LS.set('recent', [id, ...LS.get('recent', []).filter(x => x !== id)].slice(0, 12)); } else list.splice(i, 1);
       for (let j = list.length - 1; j >= 0; j--) if (!list[j]) list.splice(j, 1);
       saveDraft(); M.haptic(); closeSheet(); render(); break;
     }
+    case 'review': openSheet(() => reviewSheet(id), true); break;
+    case 'redraft': {
+      const h = D.players[S.tag]?.history.find(x => x.t === id);
+      if (h) { S.draft = { map: String(h.e), allies: (h.allies || []).map(String), enemies: (h.enemies || []).map(String), bans: [], owned: S.draft.owned }; saveDraft(); }
+      closeSheet(); S.view = 'draft'; LS.set('view', 'draft'); window.scrollTo(0, 0); render({ kind: 'view', dir: -1 }); break;
+    }
+    case 'refresh': startRefresh(); break;
+    case 'token': openSheet(tokenSheet); break;
+    case 'token-save': { const v = ($('#ghToken')?.value || '').trim(); if (!v) return; LS.set('ghToken', v); closeSheet(); startRefresh(); break; }
+    case 'token-del': LS.set('ghToken', ''); closeSheet(); render('none'); break;
     case 'draft-reset': S.draft = { map: null, allies: [], enemies: [], bans: [], owned: S.draft.owned }; saveDraft(); render(); break;
   }
 });
@@ -499,14 +711,25 @@ document.addEventListener('input', e => {
   if (e.target.id === 'mapFilter') { S.mapSearch = e.target.value; render('none'); }
   if (e.target.id === 'pickSearch' || e.target.id === 'mapSearch') {
     const q = e.target.value.toLowerCase().trim();
-    document.querySelectorAll(e.target.id === 'pickSearch' ? '#pickGrid [data-name]' : '#mapRows [data-name]').forEach(el => { el.hidden = !!q && !el.dataset.name.includes(q); });
+    $('#pickWrap')?.classList.toggle('searching', !!q);
+    const els = [...document.querySelectorAll(e.target.id === 'pickSearch' ? '#pickGrid [data-name]' : '#mapRows [data-name]')];
+    els.forEach(el => { el.hidden = !!q && !el.dataset.name.includes(q); });
+    /* names starting with the typed letters come first */
+    if (q) els.filter(el => el.dataset.name.startsWith(q)).reverse().forEach(el => el.parentNode.prepend(el));
+    else if (e.target.id === 'pickSearch') els.sort((x, y) => x.dataset.name.localeCompare(y.dataset.name)).forEach(el => el.parentNode.append(el));
   }
 });
 document.addEventListener('change', e => {
   if (e.target.id === 'ownedOnly') { S.draft.owned = e.target.checked; saveDraft(); M.haptic(); render(); }
   if (e.target.id === 'tagSel') { S.tag = e.target.value; LS.set('tag', S.tag); render(); }
 });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && sheetFn) closeSheet(); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && sheetFn) closeSheet();
+  if (e.key === 'Enter' && (e.target.id === 'pickSearch' || e.target.id === 'mapSearch')) {
+    e.preventDefault();
+    document.querySelector(e.target.id === 'pickSearch' ? '#pickGrid [data-name]:not([hidden])' : '#mapRows [data-name]:not([hidden])')?.click();
+  }
+});
 
 async function boot() {
   try {
