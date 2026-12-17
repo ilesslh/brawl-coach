@@ -123,15 +123,27 @@ def read_day(day):
     path = day_file(day)
     if not os.path.exists(path):
         return []
-    with gzip.open(path, "rt", encoding="utf-8") as f:
-        return [json.loads(line) for line in f if line.strip()]
+    rows = []
+    try:
+        with gzip.open(path, "rt", encoding="utf-8") as f:
+            for line in f:
+                if line.strip():
+                    rows.append(json.loads(line))
+    except (OSError, EOFError, ValueError) as e:
+        # A truncated or corrupt day file must not stop the whole run:
+        # keep what could be read and say so.
+        print(f"  ! {os.path.basename(path)} illisible ({e}), {len(rows)} lignes gardées", flush=True)
+    return rows
 
 
 def write_day(day, rows):
-    os.makedirs(os.path.dirname(day_file(day)), exist_ok=True)
-    with gzip.open(day_file(day), "wt", encoding="utf-8") as f:
+    path = day_file(day)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with gzip.open(tmp, "wt", encoding="utf-8") as f:
         for r in rows:
             f.write(json.dumps(r, separators=(",", ":")) + "\n")
+    os.replace(tmp, path)
 
 
 def load_json(path, default):
@@ -144,8 +156,10 @@ def load_json(path, default):
 
 def save_json(path, data, compact=True):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, separators=(",", ":") if compact else None, indent=None if compact else 1)
+    os.replace(tmp, path)  # atomic: a crash never leaves a half-written file
 
 
 # ---------------------------------------------------------------- collect
@@ -293,7 +307,7 @@ def collect_equipment(api, pool, seed=False):
     with ThreadPoolExecutor(CONFIG["workers"]) as ex:
         profiles = list(ex.map(api.player, sample))
     used = 0
-    for tag, p in zip(sample, profiles):
+    for tag, p in zip(sample, profiles, strict=True):
         if not p:
             continue
         used += 1
@@ -303,9 +317,11 @@ def collect_equipment(api, pool, seed=False):
             s["n"] += 1
             sps, gads = b.get("starPowers", []), b.get("gadgets", [])
             if len(sps) == 1:
-                k = str(sps[0]["id"]); s["sp1"][k] = s["sp1"].get(k, 0) + 1
+                k = str(sps[0]["id"])
+                s["sp1"][k] = s["sp1"].get(k, 0) + 1
             if len(gads) == 1:
-                k = str(gads[0]["id"]); s["g1"][k] = s["g1"].get(k, 0) + 1
+                k = str(gads[0]["id"])
+                s["g1"][k] = s["g1"].get(k, 0) + 1
             if (b.get("power") or 0) >= 8:
                 s["n8"] += 1
                 for g in b.get("gears", []):

@@ -33,7 +33,7 @@ jobs:
     timeout-minutes: 40
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.deploy.outputs.page_url || steps.deploy2.outputs.page_url || steps.deploy3.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
 
@@ -62,6 +62,9 @@ jobs:
             python collector/run.py ${{ inputs.seed && '--seed' || '' }}
           fi
 
+      - name: Contrôler les données (si elles sont anormales, rien n'est sauvegardé ni mis en ligne)
+        run: python tools/check_data.py
+
       - name: Copier les images dans le site (depuis github.com/Brawlify/CDN)
         continue-on-error: true   # sans elles, l'appli retombe sur cdn.brawlify.com
         run: |
@@ -73,10 +76,12 @@ jobs:
       - name: Tests (à chaque modification du code ; un échec bloque la mise en ligne)
         if: github.event_name == 'push'
         run: |
-          pip install -q pytest
+          pip install -q pytest ruff
+          ruff check --select E,F,W,B --ignore E501 collector tools tests
           python -m pytest -q tests/
           node --test tests/*.test.mjs
-          npm install --no-save --silent playwright
+          npm install --no-save --silent playwright eslint globals
+          node tools/lint_js.mjs
           npx playwright install --with-deps chromium
           node tests/smoke.mjs
 
@@ -93,9 +98,41 @@ jobs:
           git commit -q -m "données $(date -u +%FT%TZ)"
           git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" store
 
+      # GitHub Pages échoue parfois au hasard (« No artifacts named github-pages ») :
+      # on réessaie deux fois, avec un nouvel envoi du site à chaque tentative.
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
       - id: deploy
         uses: actions/deploy-pages@v4
+        continue-on-error: true
+
+      - name: Publication ratée, nouvel essai dans 45 s
+        if: steps.deploy.outcome == 'failure'
+        run: sleep 45
+      - if: steps.deploy.outcome == 'failure'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+          name: github-pages-2
+      - id: deploy2
+        if: steps.deploy.outcome == 'failure'
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+        with:
+          artifact_name: github-pages-2
+
+      - name: Publication ratée, dernier essai dans 2 min
+        if: steps.deploy.outcome == 'failure' && steps.deploy2.outcome == 'failure'
+        run: sleep 120
+      - if: steps.deploy.outcome == 'failure' && steps.deploy2.outcome == 'failure'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+          name: github-pages-3
+      - id: deploy3
+        if: steps.deploy.outcome == 'failure' && steps.deploy2.outcome == 'failure'
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-3

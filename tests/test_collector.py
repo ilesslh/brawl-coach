@@ -122,3 +122,49 @@ def test_day_files_round_trip(store):
     assert run.read_day("2026-01-01") == rows
     with gzip.open(run.day_file("2026-01-01"), "rt") as f:
         assert len(f.readlines()) == 2
+
+
+def test_corrupt_day_file_is_skipped_not_fatal(store):
+    write_battles([(0, {"t": stamp(), "e": 1, "q": "r", "w": [1, 2, 3], "l": [4, 5, 6], "sp": 1})])
+    day = NOW.strftime("%Y-%m-%d")
+    path = run.day_file(day)
+    with open(path, "r+b") as f:  # cut the gzip stream in the middle
+        f.truncate(os.path.getsize(path) // 2)
+    assert isinstance(run.read_day(day), list)
+    run.aggregate()  # must not raise
+
+
+def test_save_json_leaves_no_temp_file(store):
+    path = os.path.join(run.STORE, "x.json")
+    run.save_json(path, {"a": 1})
+    assert json.load(open(path)) == {"a": 1}
+    assert not os.path.exists(path + ".tmp")
+
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "tools"))
+import check_data  # noqa: E402
+
+
+def good_data():
+    row = {"games": 100, "b": {str(i): [10, 5, 1] for i in range(40)},
+           "bm": {"1": {"gemGrab": [4, 2]}}, "be": {"1": {"15": [4, 3]}}, "mu": {"1": {"2": [4, 1]}}}
+    meta = {"generated": "x", "games": {"r": 100, "t": 100}, "rotation": [],
+            "brawlers": [{"id": i, "name": f"B{i}"} for i in range(60)],
+            "events": {"15": {"mode": "gemGrab", "map": "M"}}}
+    return {"r": row, "t": json.loads(json.dumps(row))}, meta
+
+
+def test_check_data_accepts_valid_data():
+    stats, meta = good_data()
+    assert check_data.check(stats, meta, {"games": {"r": 120, "t": 90}}) == []
+
+
+def test_check_data_rejects_broken_or_collapsed_data():
+    stats, meta = good_data()
+    stats["r"]["b"]["3"] = [5, 9, 0]  # more wins than games
+    assert any("invalides" in e for e in check_data.check(stats, meta, {}))
+    stats, meta = good_data()
+    assert any("chute" in e for e in check_data.check(stats, meta, {"games": {"r": 1000, "t": 100}}))
+    stats, meta = good_data()
+    del stats["t"]
+    assert check_data.check(stats, meta, {})

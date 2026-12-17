@@ -45,7 +45,7 @@ class Api:
                 self.errors += 1
                 if e.code in (401, 403):
                     body = e.read().decode("utf-8", "replace")[:200]
-                    raise SystemExit(f"Accès refusé par l'API ({e.code}) : vérifie le token et l'IP 45.79.218.79. {body}")
+                    raise SystemExit(f"Accès refusé par l'API ({e.code}) : vérifie le token et l'IP 45.79.218.79. {body}") from e
                 return None
             except (urllib.error.URLError, TimeoutError, ConnectionError):
                 if attempt < retries - 1:

@@ -1,7 +1,7 @@
 'use strict';
 /* Shell: render loop, sheets, event wiring, boot, service worker. */
 /* ---------- shell ---------- */
-const BUILD = 'v9'; /* keep in step with VERSION in sw.js */
+const BUILD = 'v10'; /* keep in step with VERSION in sw.js */
 const VIEWS = ['maps', 'brawlers', 'draft', 'compte'];
 const M = window.Motion || { enter() {}, openSheet() {}, closeSheet(w, d) { d?.(); }, haptic() {}, centerChips() {} };
 /* anim: 'soft' (cascade), 'none' (typing, background refresh) or { kind: 'view', dir } when switching tabs */
@@ -15,16 +15,37 @@ function render(anim = 'soft') {
   const v = { maps: viewMaps, brawlers: viewBrawlers, draft: viewDraft, compte: viewCompte }[S.view] || viewMaps;
   const fid = ['search', 'mapFilter'].includes(document.activeElement?.id) ? document.activeElement.id : null;
   const focus = fid ? document.activeElement.selectionStart : null;
-  $('#main').innerHTML = `<div class="view">${v()}</div>`;
+  let html;
+  try { html = v(); } catch (err) { html = crashCard(err); }
+  $('#main').innerHTML = `<div class="view">${html}</div>`;
   if (fid && $('#' + fid)) { $('#' + fid).focus(); $('#' + fid).setSelectionRange(focus, focus); }
   M.centerChips($('#main'));
   M.enter($('#main').firstElementChild, anim);
 }
+/* Error boundary: a bug in one screen shows this card instead of a blank page.
+   « Réinitialiser » clears the saved screen state (draft, filters…) that may have caused it, never the GitHub token. */
+const RESET_KEYS = ['draft', 'view', 'cview', 'bmode', 'bview', 'mapScope', 'mode', 'recent', 'q', 'tag', 'autoAt'];
+function crashCard(err, inSheet = false) {
+  console.error(err);
+  return `<div class="card crash"><h2>Oups, cet écran a planté</h2>
+    <p class="sub">Le reste de l'appli fonctionne${inSheet ? ' : ferme ce panneau pour revenir' : ''}. Si ça recommence, réinitialise l'affichage (ton jeton GitHub est conservé).</p>
+    <code>${esc(String(err && err.message || err)).slice(0, 160)}</code>
+    <div class="row"><button class="btn" data-action="reload">Recharger</button><button class="btn ghost" data-action="reset-ui">Réinitialiser l'affichage</button></div></div>`;
+}
+let lastErrToast = 0;
+function onAppError(err) {
+  console.error(err);
+  if (Date.now() - lastErrToast > 5000 && typeof toast === 'function') { lastErrToast = Date.now(); toast('Une erreur est survenue — réessaie ou recharge'); }
+}
+window.addEventListener('error', e => onAppError(e.error || e.message));
+window.addEventListener('unhandledrejection', e => onAppError(e.reason));
 let sheetFn = null;
 /* nav: true when moving to another brawler/map from inside an open sheet (content cascades in again) */
 function openSheet(fn, nav = false) {
   const fresh = !sheetFn;
-  sheetFn = fn; $('#sheet').innerHTML = `<div class="grab" aria-hidden="true"></div>${fn()}`; $('#sheet').scrollTop = 0;
+  let html;
+  try { html = fn(); } catch (err) { html = crashCard(err, true); }
+  sheetFn = fn; $('#sheet').innerHTML = `<div class="grab" aria-hidden="true"></div>${html}`; $('#sheet').scrollTop = 0;
   M.centerChips($('#sheet')); M.openSheet(fresh);
   $('#sheet').scrollTop = 0;   /* again once visible: a hidden element ignores it and may keep the last sheet's offset */
   if (nav && !fresh) M.enter($('#sheet'), 'soft');
@@ -78,6 +99,8 @@ document.addEventListener('click', e => {
     case 'token': openSheet(tokenSheet); break;
     case 'token-save': { const v = ($('#ghToken')?.value || '').trim(); if (!v) return; LS.set('ghToken', v); closeSheet(); startRefresh(); break; }
     case 'token-del': LS.set('ghToken', ''); closeSheet(); render('none'); break;
+    case 'reload': location.reload(); break;
+    case 'reset-ui': RESET_KEYS.forEach(k => { try { localStorage.removeItem('bc.' + k); } catch (_e) { /* private mode */ } }); location.reload(); break;
     case 'draft-reset': S.draft = { map: null, allies: [], enemies: [], bans: [], owned: S.draft.owned }; saveDraft(); render(); break;
   }
 });

@@ -474,3 +474,8 @@ details > summary { cursor: pointer; }
 .scan-pick { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; }
 .scan-pick .chip { min-height: 30px; padding: 4px 10px; font-size: 12px; }
 .x.sm { width: 32px; height: 32px; font-size: 16px; }
+
+/* Error boundary card */
+.crash { text-align: left; }
+.crash code { display: block; margin: 10px 0 14px; padding: 8px 10px; border-radius: 10px; background: var(--surface-2); color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.crash .row { display: flex; gap: 10px; flex-wrap: wrap; }

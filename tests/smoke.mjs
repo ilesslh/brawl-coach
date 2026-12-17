@@ -24,7 +24,7 @@ try {
   await ctx.route(/^https?:\/\/(?!localhost)/, r => r.abort());   // offline except the local site
   const page = await ctx.newPage();
   page.on('pageerror', e => errors.push('page error: ' + e.message));
-  page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|ERR_FAILED|net::/.test(m.text())) errors.push('console: ' + m.text()); });
+  page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|ERR_FAILED|net::|boom/.test(m.text())) errors.push('console: ' + m.text()); });
   await page.goto(base);
   await page.waitForSelector('#main .view', { timeout: 15000 });
   const tab = async v => { await page.tap(`#tabs [data-view=${v}]`); await page.waitForTimeout(500); };
@@ -85,6 +85,16 @@ try {
   await step('Changement de file', async () => {
     await page.tap('#queueSeg [data-q=t]'); await page.waitForTimeout(400);
     await page.tap('#queueSeg [data-q=r]'); await page.waitForTimeout(400);
+  });
+  await step('Un écran qui plante affiche une carte, pas une page blanche', async () => {
+    const ok = await page.evaluate(() => {
+      const orig = viewMaps; viewMaps = () => { throw new Error('boom'); };
+      S.view = 'maps'; render('none');
+      const card = !!document.querySelector('#main .crash [data-action=reset-ui]');
+      viewMaps = orig; render('none');
+      return card && !!document.querySelector('#main .mapcard, #main .qmap, #main .card:not(.crash)');
+    });
+    if (!ok) throw new Error('pas de carte d\'erreur, ou la vue ne revient pas');
   });
 } finally {
   await browser.close();
