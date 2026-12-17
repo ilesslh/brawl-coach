@@ -1,7 +1,7 @@
 'use strict';
 /* Shell: render loop, sheets, event wiring, boot, service worker. */
 /* ---------- shell ---------- */
-const BUILD = 'v10'; /* keep in step with VERSION in sw.js */
+const BUILD = 'v11'; /* keep in step with VERSION in sw.js */
 const VIEWS = ['maps', 'brawlers', 'draft', 'compte'];
 const M = window.Motion || { enter() {}, openSheet() {}, closeSheet(w, d) { d?.(); }, haptic() {}, centerChips() {} };
 /* anim: 'soft' (cascade), 'none' (typing, background refresh) or { kind: 'view', dir } when switching tabs */

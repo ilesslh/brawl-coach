@@ -1,35 +1,44 @@
 'use strict';
 /* Draft model and post-game review logic (no DOM): tested in tests/model.test.mjs. */
-/* Draft model. Estimated win rate = overall rate + map effect + each known enemy matchup + half of each ally synergy,
-   the sum shrunk by SHRINK and capped at ±CAP: the effects overlap and small samples are noisy, so adding them raw overshoots.
-   While enemy picks are still unknown, a brawler that one of the map's popular picks counters hard is penalised:
-   in a draft the other team will pick that counter. ctx = { map, allies, enemies, bans, own: Set|null } */
+/* Draft model, fitted on real ranked games (tools/eval_draft.py: weights learned on some days, checked on later days
+   the model never saw). logit(win) = W.o·logit(overall) + W.map·map effect + W.mu·Σ known enemy matchups
+   + W.sy·Σ ally synergies + W.exp·expected matchups against the picks still to come (the map's popular brawlers,
+   weighted by how often they are played there). Each effect is a smoothed win rate minus the brawler's overall rate.
+   ctx = { map, allies, enemies, bans, own: Set|null } */
 const bname = id => D.byId[id]?.name || String(id);
 function likelyEnemies(map, exclude, n = 10) {
   if (!map) return [];
   return Object.keys(Q().be).filter(id => !exclude.has(id)).map(id => ({ id, g: Q().be[id]?.[map]?.[0] || 0 }))
     .filter(x => x.g >= MIN_MAP).sort((a, b) => b.g - a.g).slice(0, n);
 }
-const SHRINK = 0.5, CAP = 0.1;
+const W = { o: 0.87, map: 1.2, mu: 2.0, sy: 1.56, exp: 0.92 };
+const sigm = z => 1 / (1 + Math.exp(-z));
+const lgt = p => { p = Math.min(Math.max(p, 1e-4), 1 - 1e-4); return Math.log(p / (1 - p)); };
 function scoreOne(id, ctx, likely = [], unknown = 0) {
   id = String(id);
-  const o = overall(id), parts = [];
+  const o = overall(id), terms = [];
   const m = ctx.map ? mapWr(id, ctx.map) : null;
-  if (m && m.g >= 10) parts.push(['Map', m.s - o]);
-  for (const e of ctx.enemies || []) { const x = muWr(id, e); if (x && x.g >= 15) parts.push(['vs ' + bname(e), x.s - o]); }
-  for (const a of ctx.allies || []) { const x = syWr(id, a); if (x && x.g >= 15) parts.push(['avec ' + bname(a), (x.s - o) * 0.5]); }
+  if (m && m.g >= 10) terms.push(['Map', W.map * (m.s - o)]);
+  for (const e of ctx.enemies || []) { const x = muWr(id, e); if (x && x.g >= 15) terms.push(['vs ' + bname(e), W.mu * (x.s - o)]); }
+  for (const a of ctx.allies || []) { const x = syWr(id, a); if (x && x.g >= 15) terms.push(['avec ' + bname(a), W.sy * (x.s - o)]); }
   if (unknown && likely.length) {
-    let worst = null;
+    let sum = 0, tot = 0, worst = null;
     for (const l of likely) {
       if (l.id === id) continue;
-      const x = muWr(id, l.id);
-      if (x && x.g >= 10 && (!worst || x.s - o < worst.d)) worst = { id: l.id, d: x.s - o };
+      const x = muWr(id, l.id), d = x && x.g >= 10 ? x.s - o : 0;
+      sum += d * l.g; tot += l.g;
+      if (!worst || d < worst.d) worst = { id: l.id, d };
     }
-    if (worst && worst.d < -0.02) parts.push(['contrable par ' + bname(worst.id), worst.d * 0.5 * unknown / 3]);
+    if (tot) {
+      const label = worst && worst.d < -0.03 ? 'picks probables (gare à ' + bname(worst.id) + ')' : 'picks probables';
+      terms.push([label, W.exp * unknown * sum / tot]);
+    }
   }
-  const shown = parts.map(([l, v]) => [l, v * SHRINK]);
-  const delta = Math.max(-CAP, Math.min(CAP, shown.reduce((t, [, v]) => t + v, 0)));
-  return { id, est: o + delta, o, parts: shown, conf: m?.g || 0 };
+  const base = W.o * lgt(o), z = terms.reduce((t, [, v]) => t + v, base);
+  const est = sigm(z), center = sigm(base);
+  /* shown parts, in win-rate points: what each effect adds on top of the others */
+  const parts = terms.map(([l, v]) => [l, est - sigm(z - v)]);
+  return { id, est, o: center, parts, conf: m?.g || 0 };
 }
 function scorePicks(ctx) {
   const taken = new Set([...(ctx.allies || []), ...(ctx.enemies || []), ...(ctx.bans || [])].map(String));
@@ -50,7 +59,7 @@ function countersOf(enemy, ctx, n = 3) {
   return D.meta.brawlers.map(b => String(b.id)).filter(id => !taken.has(id) && (!ctx.own || ctx.own.has(id)))
     .map(id => ({ id, ...muWr(id, enemy) })).filter(x => x.g >= 15).sort((a, b) => b.s - a.s).slice(0, n);
 }
-const reasons = parts => parts.map(([l, v]) => `<span class="${v >= 0 ? 'p' : 'n'}">${esc(l)} ${signed(v)}</span>`).join('') || '<span>moyenne générale</span>';
+const reasons = parts => parts.filter(([, v]) => Math.abs(v) >= 0.0005).map(([l, v]) => `<span class="${v >= 0 ? 'p' : 'n'}">${esc(l)} ${signed(v)}</span>`).join('') || '<span>moyenne générale</span>';
 const battleDate = t => new Date(t.replace(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2}).*$/, '$1-$2-$3T$4:$5:$6Z'));
 const is3v3 = h => h.enemies?.length === 3 && h.allies?.length === 2;
 /* With hindsight (all picks known): how your pick scored, and what scored best among your brawlers */

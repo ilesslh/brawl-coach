@@ -13,7 +13,7 @@ function load() {
   const ctx = vm.createContext({ window: {}, console, document: { addEventListener() {}, querySelectorAll: () => [] } });
   const src = ['util', 'data', 'model', 'progress'].map(f => fs.readFileSync(path.join(SITE, f + '.js'), 'utf8')).join('\n;\n');
   // expose the script-scoped bindings the tests need
-  vm.runInContext(src + '\n;globalThis.T = { D, S, Q, smooth, overall, mapWr, muWr, scoreOne, scorePicks, countersOf, likelyEnemies, review, verdict, tiers, SHRINK, CAP, img, nextUnlock, trophySeries, weeklyRates, niceTicks };', ctx);
+  vm.runInContext(src + '\n;globalThis.T = { D, S, Q, smooth, overall, mapWr, muWr, scoreOne, scorePicks, countersOf, likelyEnemies, review, verdict, tiers, W, sigm, lgt, img, nextUnlock, trophySeries, weeklyRates, niceTicks };', ctx);
   return ctx.T;
 }
 
@@ -41,21 +41,23 @@ test('smoothing pulls small samples toward the prior', () => {
   assert.ok(T.smooth(1000, 600, 0.5, 20) > 0.59);
 });
 
-test('map strength raises the estimate, shrunk by SHRINK', () => {
+test('map strength raises the estimate, with the fitted weight', () => {
   const T = load(); fixture(T);
   const s1 = T.scoreOne('1', { map: 'M', allies: [], enemies: [] });
   const raw = T.mapWr('1', 'M').s - T.overall('1');
   assert.ok(raw > 0.08);
-  assert.ok(Math.abs(s1.est - (T.overall('1') + raw * T.SHRINK)) < 1e-9);
+  assert.ok(Math.abs(s1.est - T.sigm(T.W.o * T.lgt(T.overall('1')) + T.W.map * raw)) < 1e-9);
+  assert.ok(s1.est > 0.5 && s1.est < 0.5 + raw * 0.5, 'the effect is damped, not added raw');
   assert.equal(s1.parts[0][0], 'Map');
+  assert.ok(Math.abs(s1.parts[0][1] - (s1.est - s1.o)) < 1e-9, 'a single effect explains the whole gap');
 });
 
-test('the combined effect is capped at ±CAP', () => {
+test('stacked effects stay plausible and every part points the right way', () => {
   const T = load(); fixture(T);
-  // stack many strong positive effects on brawler 2
   T.D.stats.r.mu['2'] = { 3: [5000, 4500], 4: [5000, 4500], 5: [5000, 4500] };
   const s = T.scoreOne('2', { map: 'M', allies: [], enemies: ['3', '4', '5'] });
-  assert.ok(Math.abs(s.est - (T.overall('2') + T.CAP)) < 1e-9);
+  assert.ok(s.est > 0.7 && s.est < 0.95, String(s.est));
+  assert.ok(s.parts.filter(([l]) => l.startsWith('vs')).every(([, v]) => v > 0));
 });
 
 test('known enemies change the ranking: the hard counter comes first', () => {
@@ -74,7 +76,7 @@ test('bans and the owned filter remove candidates', () => {
 test('while enemies are unknown, a brawler countered by a popular pick is penalised', () => {
   const T = load(); fixture(T);
   const open = T.scoreOne('4', { map: 'M', enemies: [] }, T.likelyEnemies('M', new Set()), 3);
-  assert.ok(open.parts.some(([l]) => l === 'contrable par B1'));
+  assert.ok(open.parts.some(([l, v]) => l === 'picks probables (gare à B1)' && v < 0));
   const closed = T.scoreOne('4', { map: 'M', enemies: ['2', '3', '5'] });
   assert.ok(open.est < closed.est);
 });
