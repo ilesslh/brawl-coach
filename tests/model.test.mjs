@@ -13,7 +13,7 @@ function load() {
   const ctx = vm.createContext({ window: {}, console, document: { addEventListener() {}, querySelectorAll: () => [] } });
   const src = ['util', 'data', 'model', 'progress'].map(f => fs.readFileSync(path.join(SITE, f + '.js'), 'utf8')).join('\n;\n');
   // expose the script-scoped bindings the tests need
-  vm.runInContext(src + '\n;globalThis.T = { D, S, Q, smooth, overall, mapWr, muWr, scoreOne, scorePicks, countersOf, likelyEnemies, review, verdict, tiers, W, sigm, lgt, img, nextUnlock, trophySeries, weeklyRates, niceTicks };', ctx);
+  vm.runInContext(src + '\n;globalThis.T = { D, S, Q, smooth, overall, mapWr, muWr, scoreOne, scorePicks, countersOf, likelyEnemies, review, verdict, tiers, W, sigm, lgt, tiedTop, banScores, img, nextUnlock, trophySeries, weeklyRates, niceTicks };', ctx);
   return ctx.T;
 }
 
@@ -139,4 +139,29 @@ test('axis ticks are round numbers covering the range', () => {
   const T = load();
   assert.equal(T.niceTicks(21000, 23700).join(), '21000,22000,23000');
   assert.equal(T.niceTicks(0, 1).join(), '0,0.25,0.5,0.75,1');
+});
+
+test('each estimate carries a margin that shrinks with more games', () => {
+  const T = load(); fixture(T);
+  const few = T.scoreOne('2', { map: 'M', enemies: ['3'] });
+  T.D.stats.r.mu['2']['3'] = [50000, 33000];
+  const many = T.scoreOne('2', { map: 'M', enemies: ['3'] });
+  assert.ok(few.se > 0 && many.se < few.se);
+});
+
+test('picks within the margin are tied, and the most played comes first', () => {
+  const T = load();
+  const res = [{ id: 'a', est: 0.56, se: 0.03 }, { id: 'b', est: 0.55, se: 0.03 }, { id: 'c', est: 0.50, se: 0.01 }];
+  const { tied, rest } = T.tiedTop(res, { b: 12 });
+  assert.equal(tied.map(x => x.id).join(), 'b,a');
+  assert.equal(rest.map(x => x.id).join(), 'c');
+  assert.equal(T.tiedTop([{ id: 'a', est: 0.6, se: 0 }, { id: 'b', est: 0.55, se: 0 }]).tied.length, 1, 'a real gap is not a tie');
+});
+
+test('ban advice targets what is played and strong on the map, or counters your picks', () => {
+  const T = load(); fixture(T);
+  T.D.stats.r.be['1'].M = [1200, 780];   // 1: very strong on M and played a lot
+  const bans = T.banScores({ map: 'M', allies: [], enemies: [], bans: [], own: null });
+  assert.equal(bans[0].id, '1');
+  assert.ok(!T.banScores({ map: 'M', allies: [], enemies: [], bans: ['1'], own: null }).some(b => b.id === '1'), 'already banned');
 });

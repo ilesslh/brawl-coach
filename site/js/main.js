@@ -1,7 +1,7 @@
 'use strict';
 /* Shell: render loop, sheets, event wiring, boot, service worker. */
 /* ---------- shell ---------- */
-const BUILD = 'v11'; /* keep in step with VERSION in sw.js */
+const BUILD = 'v12'; /* keep in step with VERSION in sw.js */
 const VIEWS = ['maps', 'brawlers', 'draft', 'compte'];
 const M = window.Motion || { enter() {}, openSheet() {}, closeSheet(w, d) { d?.(); }, haptic() {}, centerChips() {} };
 /* anim: 'soft' (cascade), 'none' (typing, background refresh) or { kind: 'view', dir } when switching tabs */
@@ -50,7 +50,8 @@ function openSheet(fn, nav = false) {
   $('#sheet').scrollTop = 0;   /* again once visible: a hidden element ignores it and may keep the last sheet's offset */
   if (nav && !fresh) M.enter($('#sheet'), 'soft');
 }
-function closeSheet() { sheetFn = null; M.closeSheet(); }
+let draftDirty = false;
+function closeSheet() { sheetFn = null; M.closeSheet(); if (draftDirty) { draftDirty = false; render(); } }
 document.addEventListener('sheet:dismiss', closeSheet);
 function saveDraft() { LS.set('draft', S.draft); }
 
@@ -84,8 +85,16 @@ document.addEventListener('click', e => {
       const k = t.dataset.kind, i = Number(t.dataset.i), list = k === 'ally' ? S.draft.allies : k === 'enemy' ? S.draft.enemies : S.draft.bans;
       if (id) { list[i] = id; LS.set('recent', [id, ...LS.get('recent', []).filter(x => x !== id)].slice(0, 12)); } else list.splice(i, 1);
       for (let j = list.length - 1; j >= 0; j--) if (!list[j]) list.splice(j, 1);
-      saveDraft(); M.haptic(); closeSheet(); render(); break;
+      saveDraft(); M.haptic();
+      /* keep the picker open on the next empty slot: three enemies in three taps */
+      const max = k === 'ally' ? 2 : k === 'enemy' ? 3 : 6;
+      if (id && i === list.length - 1 && list.length < max && k !== 'ban') { draftDirty = true; openSheet(() => pickerSheet(k, list.length)); }
+      else { draftDirty = false; closeSheet(); render(); }
+      break;
     }
+    case 'owned-toggle': S.draft.owned = !S.draft.owned; saveDraft(); M.haptic(); render('none'); break;
+    case 'ban-add': if (!S.draft.bans.includes(id)) S.draft.bans.push(id); saveDraft(); M.haptic(); render('none'); break;
+    case 'ban-del': S.draft.bans = S.draft.bans.filter(x => x !== id); saveDraft(); render('none'); break;
     case 'review': openSheet(() => reviewSheet(id), true); break;
     case 'redraft': {
       const h = D.players[S.tag]?.history.find(x => x.t === id);

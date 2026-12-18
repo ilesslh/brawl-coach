@@ -479,3 +479,35 @@ details > summary { cursor: pointer; }
 .crash { text-align: left; }
 .crash code { display: block; margin: 10px 0 14px; padding: 8px 10px; border-radius: 10px; background: var(--surface-2); color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .crash .row { display: flex; gap: 10px; flex-wrap: wrap; }
+
+/* Draft v12: compact map line, bans, ties, margins */
+.head-actions { display: flex; align-items: center; gap: 12px; }
+.iconbtn { width: 44px; height: 44px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface-2); color: var(--fg); display: grid; place-items: center; box-shadow: var(--rim); }
+.iconbtn svg { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linejoin: round; }
+.iconbtn:active { scale: .93; }
+.mapline { display: grid; grid-template-columns: 52px 1fr auto; align-items: center; gap: 12px; text-align: left; padding: 10px 14px; }
+.mapline .av { width: 52px; height: 52px; }
+.av.xs { width: 22px; height: 22px; border-radius: 6px; font-size: 9px; }
+.bans { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; }
+.bans > .small { min-width: 74px; }
+.bans .chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 5px; min-height: 34px; }
+.chip.ban.on { border-color: var(--bad); }
+.bans.sugg .chip { border-style: dashed; }
+.picks-card .situ { margin: -4px 0 10px; }
+.notice.tie { border-left: 3px solid var(--blue); margin-bottom: 8px; }
+.score + .se, .right .se { display: block; font-size: 11px; color: var(--muted); text-align: right; font-weight: 600; }
+.chosen { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 10px; }
+.chosen .chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 5px; min-height: 32px; }
+.chosen .done { margin-left: auto; min-height: 36px; padding: 6px 14px; }
+.lineup { display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; gap: 8px; }
+.lineup .lbl { display: block; font-size: 12px; font-weight: 800; color: var(--muted); margin: 0 0 6px 2px; }
+.lineup .vs { font-weight: 900; color: var(--muted); font-size: 13px; padding-bottom: 22px; }
+.slots3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+.slot.mini { min-height: 64px; padding: 4px 2px; gap: 2px; border-radius: 12px; font-size: 10px; }
+.slot.mini .av { width: 100%; max-width: 40px; height: auto; aspect-ratio: 1; border-radius: 9px; }
+.slot.mini .plus { font-size: 20px; line-height: 1; }
+.slot.mini .nm { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lineup-card .toggle { margin-top: 10px; }
+.bans-card .bans:first-child { margin-top: 0; }
+.picks-card .section-head { margin-bottom: 4px; }
+.chip.mine { min-height: 32px; padding: 4px 12px; font-size: 12px; }

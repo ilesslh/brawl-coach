@@ -41,17 +41,23 @@ try {
     await page.tap('[data-action=bview][data-k=tiers]'); await page.waitForSelector('.tcell');
     await page.tap('.tcell'); await sheetOpen('.kpis'); await closeSheet();
   });
-  await step('Draft : map rapide, ennemis, picks et counters', async () => {
+  await step('Draft : map rapide, ban conseillé, 3 ennemis à la suite, picks et counters', async () => {
     await tab('draft');
     await page.tap('[data-action=draft-reset]');
-    await page.tap('.qmap'); await page.waitForSelector('.qmap[aria-pressed=true]');
+    await page.tap('.qmap[data-action=set-map]'); await page.waitForSelector('.mapline');
+    await page.waitForSelector('.bans.sugg .chip');
+    await page.tap('.bans.sugg .chip'); await page.waitForSelector('.chip.ban.on');
+    await page.tap('.slot.enemy'); await sheetOpen('#pickGrid');
     for (let i = 0; i < 3; i++) {
-      await page.tap(`.slot.enemy >> nth=${i}`); await sheetOpen('#pickGrid');
-      await page.tap(`#pickGrid .gcell:not([data-taken]) >> nth=${i * 5}`); await page.waitForTimeout(400);
+      await page.waitForFunction(n => document.querySelector('#sheet h2')?.textContent === `Ennemi ${n}/3`, i + 1);
+      await page.tap(`#pickGrid .gcell:not([data-taken]) >> nth=${i * 5}`);
     }
-    if ((await page.locator('.slot.enemy.filled').count()) !== 3) throw new Error('3 ennemis attendus');
+    await page.waitForFunction(() => document.querySelectorAll('.slot.enemy.filled').length === 3);
     await page.waitForSelector('.row.ctr');
-    if ((await page.locator('.score').count()) < 3) throw new Error('pas de suggestions');
+    if ((await page.locator('.picks-card .score').count()) < 3) throw new Error('pas de suggestions');
+    if (!(await page.locator('.picks-card .se').first().textContent()).startsWith('±')) throw new Error('marge absente');
+    const [top, vh] = await page.evaluate(() => [document.querySelector('.picks-card .row').getBoundingClientRect().top, innerHeight]);
+    if (top > vh) throw new Error('premier pick hors écran (' + Math.round(top) + ' px)');
   });
   await step('Mon compte : bilan de partie', async () => {
     await tab('compte');
