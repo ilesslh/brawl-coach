@@ -25,7 +25,7 @@ function viewMaps() {
 function mapCard(m) {
   const top = topOnMap(m.id, 5), g = mapGames(m.id);
   return `<button class="mapcard" data-action="map" data-id="${esc(m.id)}">
-    <span class="thumb"><img src="${img.map(m.id)}" alt="" loading="lazy" onerror="imgFallback(this)">${modeIcon(m.mode, 'mico badge')}</span>
+    <span class="thumb"><img src="${img.map(m.id)}" alt="" loading="lazy">${modeIcon(m.mode, 'mico badge')}</span>
     <span class="info">
       <span class="name">${esc(m.map || 'Map ' + m.id)}</span>
       <span class="muted small">${num(g)} parties${m.end ? ' · finit ' + esc(endIn(m.end)) : ''}</span>
@@ -45,7 +45,7 @@ function mapSheet(e) {
   const rows = Object.keys(Q().be).map(id => ({ id, ...mapWr(id, e) })).filter(x => x.g >= 3).sort(sorts[S.mapSort] || sorts.win);
   const own = owned(), TM = tiers(ev.mode);
   let html = `<div class="sheet-head"><div class="hero">${modeIcon(ev.mode, 'mico xl')}<div><h2>${esc(ev.map || e)}</h2>${modePill(ev.mode)} <span class="muted small">${num(g)} parties · ${S.q === 'r' ? 'Classé' : 'Trophées'}</span></div></div><button class="x" data-close aria-label="Fermer">×</button></div>
-    <img src="${img.map(e)}" alt="" style="border-radius:14px;max-height:220px;object-fit:cover;width:100%" onerror="imgFallback(this)">
+    <img src="${img.map(e)}" alt="" style="border-radius:14px;max-height:220px;object-fit:cover;width:100%">
     <button class="btn" data-action="draft-map" data-id="${esc(e)}">Préparer un draft sur cette map</button>
     <div class="chips">${[['win', 'Win rate'], ['pick', 'Plus joués'], ['raw', 'Win rate brut']].map(([k, l]) => `<button class="chip" data-action="msort" data-id="${esc(e)}" data-k="${k}" aria-pressed="${(S.mapSort || 'win') === k}">${l}</button>`).join('')}</div>
     <div class="muted small">Win rate lissé : les brawlers peu joués sont ramenés vers leur moyenne. Grisé = moins de ${MIN_MAP * 3} parties.</div><div class="rows">`;
@@ -115,7 +115,7 @@ function brawlerSheet(id, fam = S.fam || 'general') {
     <div class="kpis"><div class="kpi"><small>Win rate</small><b class="wr ${wrCls(o)}">${v[0] ? pct(o) : '—'}</b></div><div class="kpi"><small>Parties</small><b>${num(v[0])}</b></div><div class="kpi"><small>Star player</small><b>${v[1] ? pct(v[2] / v[1]) : '—'}</b><small>des victoires</small></div></div>
     ${v[0] < MIN_TIER ? '<div class="notice">Peu de parties pour ce brawler dans cette file : les chiffres sont encore indicatifs.</div>' : ''}
     <div class="card"><h3>Meilleurs modes</h3>${modes.length ? `<div class="modegrid">${modes.map(x => `<div class="modecell">${modeIcon(x.m, 'mico lg')}<span class="small">${esc(modeName(x.m))}</span><b class="wr ${wrCls(x.s)}">${pct(x.s)}</b><span class="small muted">${num(x.g)} parties</span></div>`).join('')}</div>` : '<div class="muted small">Pas assez de données.</div>'}</div>
-    <div class="card"><h3>Meilleures maps</h3><div class="rows">${maps.slice(0, 6).map(x => `<button class="row" data-action="map" data-id="${x.e}"><span class="av sm"><img src="${img.map(x.e)}" alt="" loading="lazy" onerror="imgFallback(this)"></span><span style="min-width:0"><div class="name">${esc(eventOf(x.e).map || x.e)}</div><div class="sub">${modeIcon(eventOf(x.e).mode)}${esc(modeName(eventOf(x.e).mode))} · ${num(x.g)} parties</div></span><span class="right"><span class="wr ${wrCls(x.s)}">${pct(x.s)}</span></span></button>`).join('') || '<div class="muted small">Pas assez de données.</div>'}</div></div>
+    <div class="card"><h3>Meilleures maps</h3><div class="rows">${maps.slice(0, 6).map(x => `<button class="row" data-action="map" data-id="${x.e}"><span class="av sm"><img src="${img.map(x.e)}" alt="" loading="lazy"></span><span style="min-width:0"><div class="name">${esc(eventOf(x.e).map || x.e)}</div><div class="sub">${modeIcon(eventOf(x.e).mode)}${esc(modeName(eventOf(x.e).mode))} · ${num(x.g)} parties</div></span><span class="right"><span class="wr ${wrCls(x.s)}">${pct(x.s)}</span></span></button>`).join('') || '<div class="muted small">Pas assez de données.</div>'}</div></div>
     <div class="two">
       <div class="card"><h3>Ses counters</h3><div class="muted small">Contre eux, ${esc(b?.name)} gagne le moins.</div><div class="rows">${counters.map(x => muRow(x, 'face à lui')).join('') || '<div class="muted small">Pas assez de données.</div>'}</div></div>
       <div class="card"><h3>Il les contre</h3><div class="muted small">Ses matchups les plus favorables.</div><div class="rows">${beats.map(x => muRow(x, 'face à lui')).join('') || '<div class="muted small">Pas assez de données.</div>'}</div></div>

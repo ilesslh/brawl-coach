@@ -1,6 +1,6 @@
 ﻿// App shell cached for offline use; stats always try the network first. Bump VERSION on each release (and BUILD in js/main.js, shown in the app).
-const VERSION = 'brawl-coach-v12';
-const SHELL = ['./', './index.html', './js/util.js', './js/data.js', './js/model.js', './js/stats.js', './js/draft.js', './js/scan.js', './js/account.js', './js/progress.js', './js/main.js', './motion.js', './style.css', './manifest.webmanifest', './icons/icon-192.png'];
+const VERSION = 'brawl-coach-v13';
+const SHELL = ['./', './index.html', './js/util.js', './js/data.js', './js/model.js', './js/stats.js', './js/draft.js', './js/scan.js', './js/account.js', './js/progress.js', './js/main.js', './motion.js', './style.css', './manifest.webmanifest', './icons/icon-192.png', './fonts/LilitaOne-latin-2d81a5.woff2', './fonts/LilitaOne-latin-ext-691403.woff2', './fonts/NunitoSans-latin-2032cc.woff2', './fonts/NunitoSans-latin-ext-3aaf2d.woff2', './fonts/fonts.css'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

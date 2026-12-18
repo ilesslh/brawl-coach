@@ -58,10 +58,24 @@ function topOnMap(e, n = 5) {
 const queueOfType = t => (t === 'soloRanked' || t === 'teamRanked') ? 'r' : t === 'ranked' ? 't' : null;
 function isWin(h) { return isShowdown(h.mode) ? (h.rank && h.rank <= SD_WIN[h.mode]) : h.result === 'victory'; }
 function isDecided(h) { return isShowdown(h.mode) ? !!h.rank : (h.result === 'victory' || h.result === 'defeat'); }
+/* Player files may be encrypted (collector/vault.py: AES-256-GCM, key from the PLAYER_KEY passphrase via PBKDF2-SHA256).
+   The passphrase is typed once per device; a missing or wrong one leaves the account locked, never half-read. */
+async function unseal(o, pass) {
+  const b = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)), c = crypto.subtle;
+  const base = await c.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveKey']);
+  const k = await c.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: b(o.salt), iterations: o.iter }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  return JSON.parse(new TextDecoder().decode(await c.decrypt({ name: 'AES-GCM', iv: b(o.iv) }, k, b(o.ct))));
+}
 async function loadPlayer(tag) {
   if (D.players[tag] !== undefined) return D.players[tag];
-  try { const r = await fetch(`data/players/${tag}.json`, { cache: 'no-cache' }); D.players[tag] = r.ok ? await r.json() : null; } catch (e) { D.players[tag] = null; }
-  return D.players[tag];
+  let data = null;
+  try { const r = await fetch(`data/players/${tag}.json`, { cache: 'no-cache' }); data = r.ok ? await r.json() : null; } catch (e) { data = null; }
+  if (data?.enc) {
+    const pass = LS.get('pkey', '');
+    try { data = pass ? await unseal(data, pass) : { locked: true }; } catch (e) { data = { locked: true, wrong: true }; }
+  }
+  D.players[tag] = data;
+  return data;
 }
 function owned(minPower = 9) {
   const p = D.players[S.tag]?.profile;

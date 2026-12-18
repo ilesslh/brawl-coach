@@ -1,7 +1,7 @@
 'use strict';
 /* Shell: render loop, sheets, event wiring, boot, service worker. */
 /* ---------- shell ---------- */
-const BUILD = 'v12'; /* keep in step with VERSION in sw.js */
+const BUILD = 'v13'; /* keep in step with VERSION in sw.js */
 const VIEWS = ['maps', 'brawlers', 'draft', 'compte'];
 const M = window.Motion || { enter() {}, openSheet() {}, closeSheet(w, d) { d?.(); }, haptic() {}, centerChips() {} };
 /* anim: 'soft' (cascade), 'none' (typing, background refresh) or { kind: 'view', dir } when switching tabs */
@@ -93,11 +93,13 @@ document.addEventListener('click', e => {
       break;
     }
     case 'owned-toggle': S.draft.owned = !S.draft.owned; saveDraft(); M.haptic(); render('none'); break;
+    case 'pkey-del': try { localStorage.removeItem('bc.pkey'); } catch (_e) { /* private mode */ } D.players = {}; closeSheet(); render(); break;
+    case 'pkey-save': { const v = $('#pkeyInput')?.value.trim(); if (!v) break; LS.set('pkey', v); delete D.players[S.tag]; loadPlayer(S.tag).then(() => render('none')); break; }
     case 'ban-add': if (!S.draft.bans.includes(id)) S.draft.bans.push(id); saveDraft(); M.haptic(); render('none'); break;
     case 'ban-del': S.draft.bans = S.draft.bans.filter(x => x !== id); saveDraft(); render('none'); break;
     case 'review': openSheet(() => reviewSheet(id), true); break;
     case 'redraft': {
-      const h = D.players[S.tag]?.history.find(x => x.t === id);
+      const h = D.players[S.tag]?.history?.find(x => x.t === id);
       if (h) { S.draft = { map: String(h.e), allies: (h.allies || []).map(String), enemies: (h.enemies || []).map(String), bans: [], owned: S.draft.owned }; saveDraft(); }
       closeSheet(); S.view = 'draft'; LS.set('view', 'draft'); window.scrollTo(0, 0); render({ kind: 'view', dir: -1 }); break;
     }
@@ -133,6 +135,7 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && sheetFn) closeSheet();
+  if (e.key === 'Enter' && e.target.id === 'pkeyInput') { e.preventDefault(); document.querySelector('[data-action=pkey-save]')?.click(); return; }
   if (e.key === 'Enter' && (e.target.id === 'pickSearch' || e.target.id === 'mapSearch')) {
     e.preventDefault();
     document.querySelector(e.target.id === 'pickSearch' ? '#pickGrid [data-name]:not([hidden])' : '#mapRows [data-name]:not([hidden])')?.click();

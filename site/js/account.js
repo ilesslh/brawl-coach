@@ -5,15 +5,17 @@ function viewCompte() {
   const tracked = D.meta.tracked || [];
   if (!S.tag) S.tag = tracked[0];
   const p = D.players[S.tag];
-  const head = `<div class="section-head"><h1>Mon compte</h1>${tracked.length > 1 ? `<select id="tagSel" class="chip">${tracked.map(t => `<option value="${t}" ${t === S.tag ? 'selected' : ''}>#${t}</option>`).join('')}</select>` : ''}</div>`;
+  const head = `<div class="section-head"><h1>Mon compte</h1>${tracked.length > 1 ? `<select id="tagSel" class="chip">${tracked.map((t, i) => `<option value="${esc(t)}" ${t === S.tag ? 'selected' : ''}>${D.meta.private ? 'Compte ' + (i + 1) : '#' + esc(t)}</option>`).join('')}</select>` : ''}</div>`;
   if (p === undefined) { loadPlayer(S.tag).then(() => render()); return head + `<div class="loading">${CUBE}Chargement…</div>`; }
   if (!p) return head + `<div class="card empty">Aucune donnée pour #${esc(S.tag || '')}. Le compte doit être ajouté dans config.json du collecteur.</div>`;
+  if (p.locked) return head + unlockCard(p.wrong);
   const pr = p.profile || {};
+  const exposed = D.meta.private ? '' : `<div class="notice bad">Ton historique est lisible par n’importe qui : le site est public. Pour le chiffrer, ajoute le secret PLAYER_KEY au dépôt GitHub.</div>`;
   const hist = p.history.filter(h => queueOfType(h.type) === S.q && isDecided(h));
   const wins = hist.filter(isWin).length;
   const first = p.history.length ? p.history[p.history.length - 1].t : null;
-  let html = head + `<div class="card"><div class="hero">${pr.icon ? `<span class="av lg"><img src="${CDN}/profile-icons/regular/${pr.icon}.png" alt="" onerror="imgFallback(this)">${esc((pr.name || '?').slice(0, 2))}</span>` : ''}
-      <div><h1>${esc(pr.name || '#' + S.tag)}</h1><div class="small muted">#${esc(S.tag)}${pr.club ? ' · ' + esc(pr.club) : ''}</div></div></div>
+  let html = head + exposed + `<div class="card"><div class="hero">${pr.icon ? `<span class="av lg"><img src="${CDN}/profile-icons/regular/${pr.icon}.png" alt="">${esc((pr.name || '?').slice(0, 2))}</span>` : ''}
+      <div><h1>${esc(pr.name || '#' + (p.tag || S.tag))}</h1><div class="small muted">#${esc(p.tag || S.tag)}${pr.club ? ' · ' + esc(pr.club) : ''}</div></div></div>
       <div class="kpis"><div class="kpi"><small>Trophées</small><b>${num(pr.trophies)}</b><small>record ${num(pr.highest)}</small></div>
       <div class="kpi"><small>Win rate ${S.q === 'r' ? 'Classé' : 'Trophées'}</small><b class="wr ${hist.length ? wrCls(wins / hist.length) : 'mid'}">${hist.length ? pct(wins / hist.length) : '—'}</b><small>${hist.length} parties suivies</small></div>
       <div class="kpi"><small>Brawlers</small><b>${pr.brawlers?.length || 0}</b><small>${pr.brawlers?.filter(b => b.power >= 11).length || 0} niveau 11</small></div></div>
@@ -55,7 +57,7 @@ function lastGameCard(h) {
     ${r ? `<div class="small">${esc(verdict(r, win))}</div>` : ''}<span class="link small">Voir le bilan →</span></button>`;
 }
 function reviewSheet(t) {
-  const h = D.players[S.tag]?.history.find(x => x.t === t);
+  const h = D.players[S.tag]?.history?.find(x => x.t === t);
   if (!h) return `<div class="sheet-head"><h2>Partie introuvable</h2><button class="x" data-close aria-label="Fermer">×</button></div>`;
   const win = isWin(h);
   const team = (ids, cls) => `<div class="team ${cls}">${ids.map(id => `<button class="tcell" data-action="brawler" data-id="${id}">${av(id, 'sm')}<span class="small">${esc(bname(id))}</span></button>`).join('')}</div>`;
@@ -92,7 +94,7 @@ function trendsCard(hist, base) {
   const line = (x, label) => `<span class="right"><span class="wr ${wrCls(x.w / x.g)}">${pct(x.w / x.g)}</span><span class="small muted">${x.g} ${label}</span></span>`;
   return `<div class="two">
     <div class="card"><h3>Tes bêtes noires</h3><div class="muted small">Brawlers adverses contre qui tu perds le plus.</div><div class="rows">${en.map(([id, x]) => `<button class="row" data-action="brawler" data-id="${id}">${av(id, 'sm')}<span style="min-width:0"><div class="name">${esc(bname(id))}</div><div class="sub">${(c => c ? 'à contrer avec ' + esc(c) : '')(countersOf(id, { own: owned() }, 2).map(c => bname(c.id)).join(', '))}</div></span>${line(x, 'parties')}</button>`).join('') || '<div class="muted small">Rien qui ressorte.</div>'}</div></div>
-    <div class="card"><h3>Maps difficiles</h3><div class="muted small">Sous ta moyenne (${pct(base)}).</div><div class="rows">${mp.map(([e, x]) => `<button class="row" data-action="map" data-id="${esc(e)}"><span class="av sm"><img src="${img.map(e)}" alt="" loading="lazy" onerror="imgFallback(this)"></span><span style="min-width:0"><div class="name">${esc(x.map)}</div><div class="sub">${modeIcon(x.mode)}${esc(modeName(x.mode))}</div></span>${line(x, 'parties')}</button>`).join('') || '<div class="muted small">Rien qui ressorte.</div>'}</div></div></div>`;
+    <div class="card"><h3>Maps difficiles</h3><div class="muted small">Sous ta moyenne (${pct(base)}).</div><div class="rows">${mp.map(([e, x]) => `<button class="row" data-action="map" data-id="${esc(e)}"><span class="av sm"><img src="${img.map(e)}" alt="" loading="lazy"></span><span style="min-width:0"><div class="name">${esc(x.map)}</div><div class="sub">${modeIcon(x.mode)}${esc(modeName(x.mode))}</div></span>${line(x, 'parties')}</button>`).join('') || '<div class="muted small">Rien qui ressorte.</div>'}</div></div></div>`;
 }
 
 /* ---------- on-demand refresh: starts the "comptes suivis" collection on GitHub Actions ---------- */
@@ -117,13 +119,14 @@ function tokenSheet() {
     <div class="small">Le bouton lance la collecte de ton compte sur GitHub. Il faut pour ça un jeton GitHub limité à ce dépôt, à créer une seule fois :</div>
     <ol class="steps small">
       <li>Ouvre <a class="ext" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">github.com › Nouveau jeton ↗</a></li>
-      <li>Nom : <b>Brawl Coach</b>, expiration : 1 an</li>
+      <li>Nom : <b>Brawl Coach</b>, expiration : 90 jours (tu en referas un ensuite ; un jeton volé expire vite)</li>
       <li>Repository access : <b>Only select repositories</b> › <b>${esc(ghRepo() || 'brawl-coach')}</b></li>
       <li>Permissions › Repository › <b>Actions : Read and write</b> (rien d’autre)</li>
       <li>Génère le jeton et colle-le ici</li></ol>
     <input class="search plain" id="ghToken" type="password" placeholder="github_pat_…" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Jeton GitHub">
     <button class="btn" data-action="token-save">Enregistrer et actualiser</button>
     ${has ? '<button class="btn ghost" data-action="token-del">Supprimer le jeton de cet appareil</button>' : ''}
+    ${LS.get('pkey', '') ? '<button class="btn ghost" data-action="pkey-del">Oublier la phrase secrète sur cet appareil</button>' : ''}
     <div class="muted small">Le jeton reste uniquement sur cet appareil. Il ne permet que de lancer ou voir les collectes de ce dépôt.</div>`;
 }
 let refreshTimer = null;
@@ -189,9 +192,17 @@ function rotationRecos() {
   let html = `<div class="card"><div class="section-head"><h3>Quoi jouer ${S.q === 'r' ? 'en Classé' : 'maintenant'}</h3><span class="small muted">parmi tes brawlers niveau 9+</span></div><div class="rows">`;
   for (const m of maps) {
     const picks = Object.keys(Q().be).filter(id => own.has(id)).map(id => ({ id, ...mapWr(id, m.id) })).filter(x => x.g >= MIN_MAP).sort((a, b) => b.s - a.s).slice(0, 3);
-    html += `<button class="row" data-action="map" data-id="${esc(m.id)}"><span class="av sm"><img src="${img.map(m.id)}" alt="" loading="lazy" onerror="imgFallback(this)"></span>
+    html += `<button class="row" data-action="map" data-id="${esc(m.id)}"><span class="av sm"><img src="${img.map(m.id)}" alt="" loading="lazy"></span>
       <span style="min-width:0"><div class="name">${esc(m.map)}</div><div class="sub">${modeIcon(m.mode)}${esc(modeName(m.mode))}</div></span>
       <span class="picks">${picks.map(x => `<span class="pick">${av(x.id, 'sm')}<span class="wr ${wrCls(x.s)}">${Math.round(x.s * 100)}%</span></span>`).join('') || '<span class="small muted">—</span>'}</span></button>`;
   }
   return html + '</div></div>';
+}
+
+function unlockCard(wrong) {
+  return `<div class="card unlock"><h2>Historique protégé</h2>
+    <p class="sub">Il est chiffré : sans ta phrase secrète (le secret PLAYER_KEY du dépôt), personne ne peut le lire. Entre-la une fois sur cet appareil.</p>
+    ${wrong ? '<div class="notice bad">Phrase incorrecte, ou elle a changé.</div>' : ''}
+    <input class="search" id="pkeyInput" type="password" autocomplete="current-password" placeholder="Phrase secrète" aria-label="Phrase secrète" enterkeyhint="go">
+    <button class="btn" data-action="pkey-save">Déverrouiller</button></div>`;
 }

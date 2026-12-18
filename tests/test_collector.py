@@ -168,3 +168,42 @@ def test_check_data_rejects_broken_or_collapsed_data():
     stats, meta = good_data()
     del stats["t"]
     assert check_data.check(stats, meta, {})
+
+
+def test_player_data_is_encrypted_and_renamed_when_player_key_is_set(store, monkeypatch):
+    import vault
+    plain = {"tag": "ME", "history": [{"t": "20261201T000000.000Z", "brawler": 1}], "profile": {"name": "Moi"}}
+    run.save_json(os.path.join(run.STORE, "players", "ME.json"), plain)  # older readable file
+    monkeypatch.setenv("PLAYER_KEY", "phrase de test")
+    write_battles([(0, {"t": stamp(), "e": 15000001, "q": "r", "w": [1, 2, 3], "l": [4, 5, 6], "sp": 1})])
+    run.aggregate()
+    meta = json.load(open(os.path.join(run.SITE_DATA, "meta.json")))
+    fid = vault.file_id("ME")
+    assert meta["private"] is True and meta["tracked"] == [fid] and fid != "ME"
+    for base in (run.SITE_DATA, run.STORE):
+        raw = open(os.path.join(base, "players", f"{fid}.json")).read()
+        assert "Moi" not in raw and '"ME"' not in raw
+        assert vault.open_sealed(json.loads(raw), json.loads) == plain
+    assert not os.path.exists(os.path.join(run.STORE, "players", "ME.json")), "the readable copy is removed"
+    assert run.load_player("ME") == plain
+
+
+def test_without_player_key_nothing_changes(store, monkeypatch):
+    monkeypatch.delenv("PLAYER_KEY", raising=False)
+    run.save_json(os.path.join(run.STORE, "players", "ME.json"), {"tag": "ME", "history": [{"t": "x", "brawler": 1}]})
+    write_battles([(0, {"t": stamp(), "e": 15000001, "q": "r", "w": [1, 2, 3], "l": [4, 5, 6], "sp": 1})])
+    run.aggregate()
+    meta = json.load(open(os.path.join(run.SITE_DATA, "meta.json")))
+    assert meta["private"] is False and meta["tracked"] == ["ME"]
+    assert json.load(open(os.path.join(run.SITE_DATA, "players", "ME.json")))["tag"] == "ME"
+
+
+def test_encrypted_store_without_key_stops_instead_of_overwriting(store, monkeypatch):
+    import vault
+    monkeypatch.setenv("PLAYER_KEY", "k")
+    run.save_player(run.STORE, "ME", {"tag": "ME", "history": []})
+    fid = vault.file_id("ME")
+    monkeypatch.delenv("PLAYER_KEY")
+    monkeypatch.setattr(vault, "file_id", lambda tag: fid)  # same file, key now missing
+    with pytest.raises(SystemExit):
+        run.load_player("ME")

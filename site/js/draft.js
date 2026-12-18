@@ -36,9 +36,9 @@ function viewDraft() {
     ${d.enemies.map(e => { const c = countersOf(e, ctx); return `<div class="row ctr"><span class="ctr-vs">${av(e, 'sm')}<span class="small muted">contre<br><b>${esc(bname(e))}</b></span></span>
       <span class="picks">${c.map(x => `<button class="pick" data-action="brawler" data-id="${x.id}">${av(x.id, 'sm')}<span class="wr ${wrCls(x.s)}">${Math.round(x.s * 100)}%</span></button>`).join('') || '<span class="small muted">Pas assez de données</span>'}</span></div>`; }).join('')}</div></div>` : '';
   const mapBlock = d.map
-    ? `<button class="card pickmap mapline" data-action="pick-map"><span class="av"><img src="${img.map(d.map)}" alt="" onerror="imgFallback(this)"></span>
+    ? `<button class="card pickmap mapline" data-action="pick-map"><span class="av"><img src="${img.map(d.map)}" alt=""></span>
         <span style="min-width:0"><b>${esc(ev.map || 'Map')}</b><div class="small muted">${modeIcon(ev.mode)}${esc(modeName(ev.mode))} · ${num(mapGames(d.map))} parties</div></span><span class="link">Changer</span></button>`
-    : `${quick.length ? `<div class="qmaps hscroll" role="group" aria-label="Map rapide">${quick.map(m => `<button class="qmap" data-action="set-map" data-id="${esc(m.id)}"><span class="qthumb"><img src="${img.map(m.id)}" alt="" loading="lazy" onerror="imgFallback(this)">${modeIcon(m.mode, 'mico badge')}</span><span class="qname">${esc(m.map)}</span></button>`).join('')}
+    : `${quick.length ? `<div class="qmaps hscroll" role="group" aria-label="Map rapide">${quick.map(m => `<button class="qmap" data-action="set-map" data-id="${esc(m.id)}"><span class="qthumb"><img src="${img.map(m.id)}" alt="" loading="lazy">${modeIcon(m.mode, 'mico badge')}</span><span class="qname">${esc(m.map)}</span></button>`).join('')}
       <button class="qmap more" data-action="pick-map"><span class="qthumb">…</span><span class="qname">Autre map</span></button></div>` : ''}
       <div class="notice hint">Choisis la map : c’est elle qui compte le plus.</div>`;
   return `<div class="section-head"><h1>Draft</h1><span class="head-actions">
@@ -87,5 +87,5 @@ function mapPickerSheet() {
   return `<div class="sheet-head"><h2>Choisir la map</h2><button class="x" data-close aria-label="Fermer">×</button></div>
     <input class="search" id="mapSearch" placeholder="Rechercher une map" aria-label="Rechercher une map">
     ${modeChips('mpmode', S.mpMode, modes)}
-    <div class="rows" id="mapRows">${all.map(x => `<button class="row" data-action="set-map" data-id="${x.id}" data-name="${esc((x.map + ' ' + modeName(x.mode)).toLowerCase())}"><span class="av sm"><img src="${img.map(x.id)}" alt="" loading="lazy" onerror="imgFallback(this)"></span><span style="min-width:0"><div class="name">${esc(x.map)}${rot.has(x.id) ? ' <span class="mode-pill">en rotation</span>' : ''}</div><div class="sub">${modeIcon(x.mode)}${esc(modeName(x.mode))}</div></span><span class="right small muted">${num(x.g)}</span></button>`).join('')}</div>`;
+    <div class="rows" id="mapRows">${all.map(x => `<button class="row" data-action="set-map" data-id="${x.id}" data-name="${esc((x.map + ' ' + modeName(x.mode)).toLowerCase())}"><span class="av sm"><img src="${img.map(x.id)}" alt="" loading="lazy"></span><span style="min-width:0"><div class="name">${esc(x.map)}${rot.has(x.id) ? ' <span class="mode-pill">en rotation</span>' : ''}</div><div class="sub">${modeIcon(x.mode)}${esc(modeName(x.mode))}</div></span><span class="right small muted">${num(x.g)}</span></button>`).join('')}</div>`;
 }

@@ -25,6 +25,14 @@ try {
   const page = await ctx.newPage();
   page.on('pageerror', e => errors.push('page error: ' + e.message));
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|ERR_FAILED|net::|boom/.test(m.text())) errors.push('console: ' + m.text()); });
+  /* CI runs without PLAYER_KEY: when the account file is missing or encrypted, serve a made-up account instead */
+  await page.route('**/data/players/*.json', async route => {
+    const res = await route.fetch().catch(() => null);
+    const body = res && res.ok() ? await res.json().catch(() => null) : null;
+    if (body && !body.enc) return route.fulfill({ response: res });
+    const meta = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'meta.json'), 'utf8'));
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(demoPlayer(meta)) });
+  });
   await page.goto(base);
   await page.waitForSelector('#main .view', { timeout: 15000 });
   const tab = async v => { await page.tap(`#tabs [data-view=${v}]`); await page.waitForTimeout(500); };
@@ -92,6 +100,36 @@ try {
     await page.tap('#queueSeg [data-q=t]'); await page.waitForTimeout(400);
     await page.tap('#queueSeg [data-q=r]'); await page.waitForTimeout(400);
   });
+  await step('Historique chiffré : verrouillé, mauvaise phrase refusée, bonne phrase acceptée', async () => {
+    const pass = 'phrase de test smoke';
+    const real = await page.evaluate(() => fetch(`data/players/${S.tag}.json`).then(r => r.json()));
+    const c = globalThis.crypto.subtle, salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+    const base = await c.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveKey']);
+    const k = await c.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 1000 }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
+    const ct = new Uint8Array(await c.encrypt({ name: 'AES-GCM', iv }, k, new TextEncoder().encode(JSON.stringify(real))));
+    const b64 = u => Buffer.from(u).toString('base64');
+    const sealed = JSON.stringify({ enc: 'aes-256-gcm', kdf: 'pbkdf2-sha256', iter: 1000, salt: b64(salt), iv: b64(iv), ct: b64(ct) });
+    await page.route('**/data/players/*.json', r => r.fulfill({ status: 200, contentType: 'application/json', body: sealed }));
+    await tab('maps');
+    await page.evaluate(() => { localStorage.removeItem('bc.pkey'); D.players = {}; D.meta.private = true; });
+    await tab('compte');
+    await page.waitForSelector('#pkeyInput');
+    await page.fill('#pkeyInput', 'mauvaise'); await page.tap('[data-action=pkey-save]');
+    await page.waitForSelector('.unlock .notice.bad');
+    await page.fill('#pkeyInput', pass); await page.press('#pkeyInput', 'Enter');
+    await page.waitForSelector('.hero h1');
+    if (await page.locator('.notice.bad', { hasText: 'lisible par' }).count()) throw new Error('alerte « public » affichée alors que les données sont chiffrées');
+    await page.unroute('**/data/players/*.json');
+  });
+  await step('Images : la copie de secours prend le relais (sans onerror en ligne)', async () => {
+    const hits = [];
+    await page.route('**/img/brawlers/**', r => r.abort());
+    await page.route('https://raw.githubusercontent.com/**', r => { hits.push(r.request().url()); r.abort(); });
+    await page.route('https://cdn.brawlify.com/**', r => { hits.push(r.request().url()); r.abort(); });
+    await tab('brawlers'); await page.waitForTimeout(1500);
+    await page.unroute('**/img/brawlers/**');
+    if (!hits.length) throw new Error('aucune image de secours demandée');
+  });
   await step('Un écran qui plante affiche une carte, pas une page blanche', async () => {
     const ok = await page.evaluate(() => {
       const orig = viewMaps; viewMaps = () => { throw new Error('boom'); };
@@ -108,3 +146,17 @@ try {
 }
 if (errors.length) { console.error('\n' + errors.join('\n')); process.exit(1); }
 console.log('\nsmoke test : tout est bon');
+
+function demoPlayer(meta) {
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const ids = meta.brawlers.map(b => b.id), pick = n => { const out = new Set(); while (out.size < n) out.add(ids[Math.floor(rnd() * 40)]); return [...out]; };
+  const evs = Object.entries(meta.events).filter(([, e]) => !/Showdown/.test(e.mode)).slice(0, 8);
+  const history = [];
+  for (let i = 0; i < 80; i++) {
+    const [e, ev] = evs[i % evs.length], [me, a1, a2, x, y, z] = pick(6), win = rnd() < 0.52;
+    const d = new Date(Date.UTC(2026, 10, 1) + (80 - i) * 6 * 3600e3).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, '.000Z');
+    history.push({ t: d, e: Number(e), mode: ev.mode, map: ev.map, type: i % 2 ? 'soloRanked' : 'ranked', result: win ? 'victory' : 'defeat', tc: i % 2 ? undefined : (win ? 8 : -5), brawler: me, allies: [a1, a2], enemies: [x, y, z] });
+  }
+  history.reverse();
+  return { tag: 'DEMO', history, profile: { name: 'Démo', trophies: 20000, highest: 21000, brawlers: ids.slice(0, 40).map((id, i) => ({ id, power: i % 3 ? 11 : 9, rank: 20, trophies: 500, gadgets: [], starPowers: [], gears: [] })) } };
+}

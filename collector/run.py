@@ -19,11 +19,15 @@ from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(__file__))
 from api import Api, load_token  # noqa: E402
+import vault  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 STORE = os.path.join(ROOT, "store")
 SITE_DATA = os.path.join(ROOT, "site", "data")
 CONFIG = json.load(open(os.path.join(ROOT, "config.json"), encoding="utf-8"))
+# The tracked tags can come from a secret (TRACKED_TAGS="TAG1,TAG2") so they need not be in the public repo.
+if os.environ.get("TRACKED_TAGS"):
+    CONFIG["tracked"] = [t.strip() for t in os.environ["TRACKED_TAGS"].split(",") if t.strip()]
 
 RANKED_TYPES = {"soloRanked", "teamRanked"}   # competitive Ranked
 TROPHY_TYPES = {"ranked"}                       # the API calls trophy matches "ranked"
@@ -154,6 +158,35 @@ def load_json(path, default):
         return default
 
 
+def player_file(base, tag):
+    return os.path.join(base, "players", f"{vault.file_id(tag)}.json")
+
+
+def load_player(tag, strict=True):
+    """A tracked player's store file: encrypted under its opaque name, or the older plain <TAG>.json.
+    Encrypted but no PLAYER_KEY: stop (strict, before new games would overwrite the history) or skip (None)."""
+    for path in dict.fromkeys([player_file(STORE, tag), os.path.join(STORE, "players", f"{tag}.json")]):
+        data = load_json(path, None)
+        if vault.is_sealed(data):
+            if not vault.enabled():
+                if not strict:
+                    log(f"joueur {tag} chiffré et PLAYER_KEY absent : ignoré")
+                    return None
+                raise SystemExit("Données joueur chiffrées mais PLAYER_KEY absent : ajoute le secret PLAYER_KEY.")
+            return vault.open_sealed(data, json.loads)
+        if data:
+            return data
+    return {"tag": tag, "history": []}
+
+
+def save_player(base, tag, data):
+    path = player_file(base, tag)
+    save_json(path, vault.seal(data, lambda d: json.dumps(d, ensure_ascii=False, separators=(",", ":"))) if vault.enabled() else data)
+    legacy = os.path.join(base, "players", f"{tag}.json")
+    if legacy != path and os.path.exists(legacy):
+        os.remove(legacy)  # the readable copy goes away once the encrypted one exists
+
+
 def save_json(path, data, compact=True):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + ".tmp"
@@ -236,8 +269,7 @@ def update_tracked(api, tracked, personal_logs):
     """Tracked players: profile + full history (the game only shows the last 25 battles)."""
     for tag in tracked:
         prof = api.player(tag)
-        path = os.path.join(STORE, "players", f"{tag}.json")
-        data = load_json(path, {"tag": tag, "history": []})
+        data = load_player(tag)
         known = {h["t"] for h in data["history"]}
         for it in personal_logs.get(tag) or []:
             rec = personal(it, tag)
@@ -253,7 +285,7 @@ def update_tracked(api, tracked, personal_logs):
                               "gadgets": [g["id"] for g in b.get("gadgets", [])], "starPowers": [s["id"] for s in b.get("starPowers", [])],
                               "gears": [g.get("name") for g in b.get("gears", [])]} for b in prof.get("brawlers", [])],
             }
-        save_json(path, data)
+        save_player(STORE, tag, data)
         log(f"joueur suivi {tag}: {len(data['history'])} parties en mémoire")
 
 
@@ -429,7 +461,8 @@ def aggregate():
         "games": {q: stats[q]["games"] for q in stats},
         "brawlers": brawlers, "rotation": rotation, "modes": modes,
         "gears": load_json(os.path.join(STORE, "equip.json"), {}).get("gearIds", {}),
-        "tracked": [clean_tag(t) for t in CONFIG["tracked"]],
+        "tracked": [vault.file_id(clean_tag(t)) for t in CONFIG["tracked"]],
+        "private": vault.enabled(),
         "repo": os.environ.get("GITHUB_REPOSITORY"),
         "events": {e: events[e] for e in used if e in events},
     }
@@ -439,9 +472,10 @@ def aggregate():
     os.makedirs(os.path.join(SITE_DATA, "players"), exist_ok=True)
     for tag in CONFIG["tracked"]:
         tag = clean_tag(tag)
-        data = load_json(os.path.join(STORE, "players", f"{tag}.json"), None)
-        if data:
-            save_json(os.path.join(SITE_DATA, "players", f"{tag}.json"), data)
+        data = load_player(tag, strict=False)
+        if data and (data.get("history") or data.get("profile")):
+            save_player(SITE_DATA, tag, data)
+            save_player(STORE, tag, data)  # also replaces an older readable copy in the store right away
     n_eq = aggregate_equipment()
     log(f"agrégat: classé {stats['r']['games']} parties, trophées {stats['t']['games']} parties, {len(brawlers)} brawlers, équipement pour {n_eq} brawlers")
 

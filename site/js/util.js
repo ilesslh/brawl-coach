@@ -21,6 +21,11 @@ window.imgFallback = el => {
   if (i >= MIRRORS.length || !path.startsWith('/')) return el.remove();
   el.dataset.p = path; el.dataset.m = i + 1; el.src = MIRRORS[i] + path;
 };
+/* Image errors do not bubble: one capturing listener replaces inline onerror= attributes (blocked by the CSP) */
+document.addEventListener('error', e => {
+  const el = e.target;
+  if (el instanceof HTMLImageElement && (el.dataset.p || /^img\//.test(el.getAttribute('src') || ''))) window.imgFallback(el);
+}, true);
 const img = {
   brawler: id => `${CDN}/brawlers/borderless/${id}.png`,
   map: id => `${CDN}/maps/regular/${id}.png`,
@@ -29,7 +34,7 @@ const img = {
   mode: m => { const id = D.meta?.modes?.[m] ?? MODE_ID[m]; return id == null ? null : `${CDN}/game-modes/regular/${48000000 + id}.png`; },
   gear: g => { const id = D.meta?.gears?.[g] ?? GEAR_ID[g]; return id ? `${CDN}/gears/regular/${id}.png` : null; }
 };
-const icon = (src, cls = 'mico') => src ? `<img class="${cls}" src="${src}" alt="" loading="lazy" onerror="imgFallback(this)">` : '';
+const icon = (src, cls = 'mico') => src ? `<img class="${cls}" src="${src}" alt="" loading="lazy">` : '';
 const modeIcon = (m, cls) => icon(img.mode(m), cls);
 const modePill = m => `<span class="mode-pill">${modeIcon(m)}${esc(modeName(m))}</span>`;
 const MODES = {
@@ -52,7 +57,7 @@ function ago(iso) {
 }
 function av(id, cls = '') {
   const b = D.byId[id];
-  return `<span class="av ${cls}"><img src="${img.brawler(id)}" alt="${esc(b?.name || '')}" loading="lazy" onerror="imgFallback(this)">${esc((b?.name || '?').slice(0, 2))}</span>`;
+  return `<span class="av ${cls}"><img src="${img.brawler(id)}" alt="${esc(b?.name || '')}" loading="lazy">${esc((b?.name || '?').slice(0, 2))}</span>`;
 }
 const CUBE = '<i class="cube" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></i>';
 function wrCls(x) { return x >= 0.53 ? 'hi' : x <= 0.47 ? 'lo' : 'mid'; }

@@ -511,3 +511,6 @@ details > summary { cursor: pointer; }
 .bans-card .bans:first-child { margin-top: 0; }
 .picks-card .section-head { margin-bottom: 4px; }
 .chip.mine { min-height: 32px; padding: 4px 12px; font-size: 12px; }
+.unlock { display: grid; gap: 10px; }
+.unlock .search { margin: 0; }
+.notice.bad + .card, .notice.bad { margin-bottom: 10px; }
