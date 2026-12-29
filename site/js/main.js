@@ -1,7 +1,7 @@
 'use strict';
 /* Shell: render loop, sheets, event wiring, boot, service worker. */
 /* ---------- shell ---------- */
-const BUILD = 'v13'; /* keep in step with VERSION in sw.js */
+const BUILD = 'v14'; /* keep in step with VERSION in sw.js */
 const VIEWS = ['maps', 'brawlers', 'draft', 'compte'];
 const M = window.Motion || { enter() {}, openSheet() {}, closeSheet(w, d) { d?.(); }, haptic() {}, centerChips() {} };
 /* anim: 'soft' (cascade), 'none' (typing, background refresh) or { kind: 'view', dir } when switching tabs */
@@ -24,7 +24,7 @@ function render(anim = 'soft') {
 }
 /* Error boundary: a bug in one screen shows this card instead of a blank page.
    « Réinitialiser » clears the saved screen state (draft, filters…) that may have caused it, never the GitHub token. */
-const RESET_KEYS = ['draft', 'view', 'cview', 'bmode', 'bview', 'mapScope', 'mode', 'recent', 'q', 'tag', 'autoAt'];
+const RESET_KEYS = ['draft', 'view', 'cview', 'bmode', 'bmap', 'bmine', 'bview', 'mapScope', 'mode', 'recent', 'q', 'tag', 'autoAt'];
 function crashCard(err, inSheet = false) {
   console.error(err);
   return `<div class="card crash"><h2>Oups, cet écran a planté</h2>
@@ -72,13 +72,21 @@ document.addEventListener('click', e => {
     case 'fam': S.fam = t.dataset.k; { const top = $('#sheet').scrollTop; openSheet(() => brawlerSheet(id, S.fam)); $('#sheet').scrollTop = top; } break;
     case 'sort': S.sort = t.dataset.k; render(); break;
     case 'mode': S.mode = t.dataset.k; LS.set('mode', S.mode); render(); break;
-    case 'bmode': S.bmode = t.dataset.k; LS.set('bmode', S.bmode); render(); break;
+    case 'bmode': S.bmode = t.dataset.k; LS.set('bmode', S.bmode); if (S.bmap && S.bmode && eventOf(S.bmap).mode !== S.bmode) { S.bmap = ''; LS.set('bmap', ''); } render(); break;
+    case 'bmap': {
+      S.bmap = id || ''; LS.set('bmap', S.bmap);
+      if (S.bmap && !S.bmode) { S.bmode = eventOf(S.bmap).mode || ''; LS.set('bmode', S.bmode); }
+      if (sheetFn) closeSheet();
+      M.haptic(); render('none'); break;
+    }
+    case 'bmap-more': S.mpMode = S.bmode || ''; S.mpTarget = 'bmap'; openSheet(mapPickerSheet); break;
+    case 'bmine': S.bmine = !!t.dataset.k; LS.set('bmine', S.bmine); M.haptic(); render('none'); break;
     case 'bview': S.bview = t.dataset.k; LS.set('bview', S.bview); render(); break;
     case 'scope': S.mapScope = t.dataset.k; LS.set('mapScope', S.mapScope); render(); break;
     case 'msort': { S.mapSort = t.dataset.k; const top = $('#sheet').scrollTop; openSheet(() => mapSheet(id)); $('#sheet').scrollTop = top; break; }
     case 'mpmode': S.mpMode = t.dataset.k; openSheet(mapPickerSheet); break;
     case 'draft-map': S.draft.map = id; saveDraft(); closeSheet(); S.view = 'draft'; LS.set('view', 'draft'); render(); window.scrollTo(0, 0); break;
-    case 'pick-map': openSheet(mapPickerSheet); break;
+    case 'pick-map': S.mpTarget = 'draft'; openSheet(mapPickerSheet); break;
     case 'set-map': S.draft.map = id; saveDraft(); closeSheet(); render(); break;
     case 'slot': { const k = t.dataset.kind, i = Number(t.dataset.i); openSheet(() => pickerSheet(k, i)); break; }
     case 'pick': {

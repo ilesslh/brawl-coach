@@ -4,7 +4,7 @@
 const D = { meta: null, stats: null, equip: null, players: {}, byId: {} };
 const S = {
   q: LS.get('q', 'r'), view: LS.get('view', 'maps'), search: '', sort: 'win',
-  mode: LS.get('mode', ''), bmode: LS.get('bmode', ''), bview: LS.get('bview', 'tiers'), mapScope: LS.get('mapScope', 'live'),
+  mode: LS.get('mode', ''), bmode: LS.get('bmode', ''), bmap: LS.get('bmap', ''), bmine: LS.get('bmine', false), bview: LS.get('bview', 'tiers'), mapScope: LS.get('mapScope', 'live'),
   mapSearch: '', mapSort: 'win', mpMode: '',
   draft: LS.get('draft', { map: null, allies: [], enemies: [], bans: [], owned: false }),
   tag: LS.get('tag', null), cview: LS.get('cview', 'bilan')

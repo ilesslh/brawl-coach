@@ -49,6 +49,25 @@ try {
     await page.tap('[data-action=bview][data-k=tiers]'); await page.waitForSelector('.tcell');
     await page.tap('.tcell'); await sheetOpen('.kpis'); await closeSheet();
   });
+  await step('Brawlers : choix de la map, « Pour toi », filtre « Les miens »', async () => {
+    await page.waitForSelector('.foryou .row');
+    await page.tap('.bmap[data-id]:not([data-id=""]) >> nth=1'); await page.waitForSelector('.mapbanner');
+    const [map, mode] = await page.evaluate(() => [S.bmap, S.bmode]);
+    if (!map || !mode) throw new Error('map ou mode non retenus');
+    await page.waitForSelector('.foryou h3');
+    if (!(await page.textContent('.foryou h3')).includes('sur ')) throw new Error('« Pour toi » ne suit pas la map');
+    const levels = await page.$$eval('.foryou .row .lvl', els => els.map(e => Number(e.textContent.replace(/\D/g, ''))));
+    if (levels.some(l => l < 9)) throw new Error('brawler sous le niveau 9 dans « Pour toi »');
+    const meta = await page.$$eval('.metaup .row .lvl', els => els.map(e => e.textContent));
+    if (!meta.length || meta.some(t => !/→ 9|débloquer/.test(t))) throw new Error('suggestions « à monter » incorrectes : ' + meta.join(', '));
+    await page.tap('[data-action=bmine][data-k="1"]');
+    await page.waitForFunction(() => !document.querySelector('.tcell.notmine'));
+    await page.tap('[data-action=bmine][data-k=""]');
+    await page.tap('[data-action=bmap-more]'); await sheetOpen('#mapRows');
+    await page.tap('#mapRows .row >> nth=2'); await page.waitForFunction(m => S.bmap && S.bmap !== m, map);
+    await page.waitForSelector('#sheetWrap[hidden]', { state: 'attached' });
+    await page.tap('.mapbanner [data-action=bmap]'); await page.waitForFunction(() => !S.bmap && !document.querySelector('.mapbanner'));
+  });
   await step('Draft : map rapide, ban conseillé, 3 ennemis à la suite, picks et counters', async () => {
     await tab('draft');
     await page.tap('[data-action=draft-reset]');

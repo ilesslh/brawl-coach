@@ -61,42 +61,142 @@ function mapSheet(e) {
 const tierBadge = t => t ? `<span class="tier ${t} inline">${t}</span>` : '';
 const TIER_ORDER = ['S', 'A', 'B', 'C', 'D'];
 const TIER_HINT = { S: 'les plus forts', A: 'très bons', B: 'solides', C: 'en dessous', D: 'à éviter' };
-function viewBrawlers() {
+/* Brawlers tab context: all maps, one mode, or one map. Stats and tiers follow it. */
+function bContext() {
   const modes = playedModes();
   if (S.bmode && !modes.includes(S.bmode)) S.bmode = '';
-  const mode = S.bmode, T = tiers(mode);
+  let map = S.bmap && Q().ev[S.bmap] ? S.bmap : '';
+  if (map && S.bmode && eventOf(map).mode !== S.bmode) map = '';
+  return { modes, mode: S.bmode, map };
+}
+/* {g, s} of a brawler in the context: map rate pulled toward its overall rate, mode/overall toward 50 % */
+function ctxStat(id, c) {
+  if (c.map) { const x = mapWr(id, c.map); return x ? { g: x.g, s: x.s } : { g: 0, s: overall(id) }; }
+  const [g, w] = bStat(id, c.mode);
+  return { g, s: smooth(g, w, 0.5, 60) };
+}
+const ctxMin = c => c.map ? 15 : minTier(c.mode);
+function ctxTiers(c) {
+  if (!c.map) return tiers(c.mode);
+  const list = Object.keys(Q().b).map(id => ({ id, ...ctxStat(id, c) })).filter(x => x.g >= ctxMin(c)).sort((a, b) => b.s - a.s);
+  const out = {}, n = list.length;
+  list.forEach((x, i) => { const r = i / n; out[x.id] = r < 0.1 ? 'S' : r < 0.3 ? 'A' : r < 0.6 ? 'B' : r < 0.85 ? 'C' : 'D'; });
+  return out;
+}
+/* Maps offered in the strip: the mode's maps (or every mode), live rotation first */
+function bMaps(mode) {
+  const live = new Set(D.meta.rotation.map(r => String(r.id)));
+  return Object.entries(Q().ev).filter(([e, g]) => g >= 40 && eventOf(e).map && (!mode || eventOf(e).mode === mode))
+    .map(([id, g]) => ({ id, g, live: live.has(id), ...eventOf(id) }))
+    .sort((a, b) => (b.live - a.live) || b.g - a.g).slice(0, mode ? 24 : 16);
+}
+/* Your brawlers (level by id), or null without a profile */
+function myLevels() {
+  const p = D.players[S.tag]?.profile;
+  return p ? Object.fromEntries(p.brawlers.map(b => [String(b.id), b.power || 1])) : null;
+}
+/* For you: the best of your brawlers in the context, and the strong ones you are missing or have too low */
+function forYou(c, lv) {
+  const played = playedCounts();
+  const score = id => c.map ? (() => { const r = scoreOne(id, { map: c.map, allies: [], enemies: [] }); return { s: r.est, se: r.se }; })()
+    : { ...ctxStat(id, c), se: 0 };
+  const pool = Object.keys(Q().b).filter(id => games(id) >= 100).map(id => ({ id, ...score(id), g: ctxStat(id, c).g }))
+    .filter(x => x.g >= (c.map ? 10 : 30)).sort((a, b) => b.s - a.s);
+  /* level 9+ only: below that a brawler lacks its star power and gears and has lower stats than the players the data comes from */
+  const mine = pool.filter(x => lv[x.id] >= 9).slice(0, 5);
+  const top = pool.slice(0, 12);
+  const want = top.filter(x => !lv[x.id] || lv[x.id] < 9).slice(0, 3);
+  const where = c.map ? 'sur ' + (eventOf(c.map).map || 'cette map') : c.mode ? 'en ' + modeName(c.mode) : 'toutes maps confondues';
+  const row = (x, i) => `<button class="row" data-action="brawler" data-id="${x.id}"><span class="muted small" style="width:14px">${i + 1}</span>${av(x.id, 'sm')}
+      <span style="min-width:0"><div class="name">${esc(bname(x.id))} <span class="lvl ${lv[x.id] < 9 ? 'low' : ''}">niv. ${lv[x.id]}</span></div>
+      <div class="sub">${played[x.id] ? `joué ${played[x.id]}× · ` : ''}${num(x.g)} parties ${c.map ? 'sur la map' : 'analysées'}</div></span>
+      <span class="right"><span class="wr ${wrCls(x.s)}">${pct(x.s)}</span>${x.se ? `<span class="se">±${Math.max(1, Math.round(x.se * 100))}</span>` : ''}</span></button>`;
+  const rank = x => pool.indexOf(x) + 1;
+  return `<div class="card foryou"><div class="section-head"><h3>Pour toi ${esc(where)}</h3></div><div class="small muted fy-sub">Tes brawlers niveau 9+ (${Object.values(lv).filter(v => v >= 9).length} sur ${Object.keys(lv).length}), les mieux placés ici</div>
+    <div class="rows">${mine.map(row).join('') || '<div class="muted small">Aucun de tes brawlers niveau 9+ n’a assez de parties ici.</div>'}</div>
+    ${upgradeMeta(c, lv)}
+    ${want.length ? `<div class="want"><div class="small muted">Selon le win rate seul, dans le top ${esc(where)} :</div>
+      <div class="wantrow">${want.map(x => `<button class="wcell" data-action="brawler" data-id="${x.id}">${av(x.id, 'sm')}<span><b>${esc(bname(x.id))}</b><small>${lv[x.id] ? `niv. ${lv[x.id]} → 9` : 'à débloquer'} · n°${rank(x)} ici</small></span></button>`).join('')}</div></div>` : ''}
+  </div>`;
+}
+/* Meta score: how popular a brawler is (pick rate, on a log scale since a few brawlers take most picks) and how
+   much it wins, each as a z-score among brawlers with enough games in the context. Top players pick what is strong,
+   so popularity is a second signal next to a win rate that may still be noisy. */
+function metaScores(c) {
+  const rows = Object.keys(Q().b).map(id => ({ id, ...ctxStat(id, c) })).filter(x => x.g >= ctxMin(c));
+  const tot = rows.reduce((t, x) => t + x.g, 0) || 1;
+  rows.forEach(x => { x.pick = x.g / tot; x.lp = Math.log(x.pick); });
+  const z = k => { const m = rows.reduce((t, x) => t + x[k], 0) / rows.length, sd = Math.sqrt(rows.reduce((t, x) => t + (x[k] - m) ** 2, 0) / rows.length) || 1; rows.forEach(x => { x['z' + k] = (x[k] - m) / sd; }); };
+  z('s'); z('lp');
+  rows.forEach(x => { x.meta = x.zs + x.zlp; });
+  return rows.sort((a, b) => b.meta - a.meta);
+}
+/* Brawlers to level up: the best meta scores among those you have below 9 or not yet */
+function upgradeMeta(c, lv) {
+  const rows = metaScores(c), n = rows.length;
+  const where = c.map ? 'sur cette map' : c.mode ? 'en ' + modeName(c.mode) : 'en ce moment';
+  const pick = rows.filter(x => (lv[x.id] || 0) < 9).slice(0, 5);
+  if (!pick.length) return '';
+  const pc = v => (v * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1, minimumFractionDigits: v < 0.1 ? 1 : 0 }) + ' %';
+  return `<div class="metaup"><div class="section-head"><h3>À monter : les plus joués et gagnants</h3></div>
+    <div class="small muted fy-sub">Pick rate et win rate ${esc(where)}, parmi tes brawlers sous le niveau 9 ou pas débloqués</div>
+    <div class="rows">${pick.map(x => `<button class="row" data-action="brawler" data-id="${x.id}">${av(x.id, 'sm')}
+      <span style="min-width:0"><div class="name">${esc(bname(x.id))} <span class="lvl ${lv[x.id] ? 'low' : 'none'}">${lv[x.id] ? `niv. ${lv[x.id]} → 9` : 'à débloquer'}</span></div>
+      <div class="sub">n°${rows.indexOf(x) + 1} sur ${n} au score méta</div></span>
+      <span class="right"><span class="kv"><small>pick</small><b>${pc(x.pick)}</b></span><span class="kv"><small>win</small><b class="wr ${wrCls(x.s)}">${pct(x.s)}</b></span></span></button>`).join('')}</div></div>`;
+}
+function viewBrawlers() {
+  const c = bContext(), T = ctxTiers(c), lv = myLevels();
+  const only = !!(lv && S.bmine);
   let total = 0;
   const list = D.meta.brawlers.map(b => {
-    const [g, w] = bStat(String(b.id), mode); total += g;
-    return { ...b, sid: String(b.id), g, w, o: g ? w / g : 0, s: smooth(g, w, 0.5, 60) };
-  }).filter(b => !S.search || b.name.toLowerCase().includes(S.search.toLowerCase()));
-  let html = `<div class="section-head"><h1>Brawlers</h1><span class="muted small">${mode ? esc(modeName(mode)) + ' · ' : ''}${S.q === 'r' ? 'Classé' : 'Trophées'} · ${D.meta.window_days} derniers jours</span></div>
-    ${modeChips('bmode', mode, modes)}
-    <div class="section-head"><div class="seg" role="group" aria-label="Affichage"><button data-action="bview" data-k="tiers" aria-pressed="${S.bview === 'tiers'}">Tier list</button><button data-action="bview" data-k="table" aria-pressed="${S.bview === 'table'}">Tableau</button></div></div>
+    const sid = String(b.id), x = ctxStat(sid, c); total += x.g;
+    return { ...b, sid, g: x.g, s: x.s, o: x.s, lvl: lv?.[sid] || 0 };
+  }).filter(b => (!S.search || b.name.toLowerCase().includes(S.search.toLowerCase())) && (!only || b.lvl));
+  const ev = c.map ? eventOf(c.map) : null;
+  const maps = bMaps(c.mode);
+  const strip = `<div class="bmaps hscroll" role="group" aria-label="Choisir une map">
+      <button class="bmap all" data-action="bmap" data-id="" aria-pressed="${!c.map}"><span class="bthumb">${c.mode ? modeIcon(c.mode, 'mico xl') : '<span class="allicon">✦</span>'}</span><span class="qname">${c.mode ? 'Tout le mode' : 'Toutes'}</span></button>
+      ${maps.map(m => `<button class="bmap" data-action="bmap" data-id="${esc(m.id)}" aria-pressed="${c.map === m.id}"><span class="bthumb"><img src="${img.map(m.id)}" alt="" loading="lazy">${m.live ? '<span class="live" title="En rotation en ce moment"></span>' : ''}${c.mode ? '' : modeIcon(m.mode, 'mico badge')}</span><span class="qname">${esc(m.map)}</span></button>`).join('')}
+      <button class="bmap more" data-action="bmap-more"><span class="bthumb">…</span><span class="qname">Autre map</span></button></div>`;
+  const banner = ev ? `<div class="card mapbanner"><span class="mthumb"><img src="${img.map(c.map)}" alt=""></span>
+      <span style="min-width:0"><b>${esc(ev.map)}</b><div class="small muted">${modeIcon(ev.mode)}${esc(modeName(ev.mode))} · ${num(mapGames(c.map))} parties</div></span>
+      <span class="mb-actions"><button class="link" data-action="map" data-id="${esc(c.map)}">Fiche</button><button class="x" data-action="bmap" data-id="" aria-label="Revenir à toutes les maps">×</button></span></div>` : '';
+  const sub = `${ev ? esc(ev.map) : c.mode ? esc(modeName(c.mode)) : 'Toutes les maps'} · ${S.q === 'r' ? 'Classé' : 'Trophées'}`;
+  let html = `<div class="section-head"><h1>Brawlers</h1><span class="muted small">${sub}</span></div>
+    ${modeChips('bmode', c.mode, c.modes)}
+    ${strip}
+    ${banner}
+    ${lv ? forYou(c, lv) : ''}
+    <div class="section-head toolbar"><div class="seg" role="group" aria-label="Affichage"><button data-action="bview" data-k="tiers" aria-pressed="${S.bview === 'tiers'}">Tier list</button><button data-action="bview" data-k="table" aria-pressed="${S.bview === 'table'}">Tableau</button></div>
+      ${lv ? `<div class="seg" role="group" aria-label="Brawlers affichés"><button data-action="bmine" data-k="" aria-pressed="${!only}">Tous</button><button data-action="bmine" data-k="1" aria-pressed="${only}">Les miens</button></div>` : ''}</div>
     <input class="search" id="search" placeholder="Rechercher un brawler" value="${esc(S.search)}" aria-label="Rechercher un brawler">`;
-  return html + (S.bview === 'table' ? brawlerTable(list, T, total) : tierRows(list, T, mode));
+  return html + (S.bview === 'table' ? brawlerTable(list, T, total, c) : tierRows(list, T, c, lv));
 }
-function tierRows(list, T, mode) {
+function tierRows(list, T, c, lv) {
   let html = '';
+  const lvl = b => lv ? (b.lvl ? `<span class="lvl mini ${b.lvl < 9 ? 'low' : ''}">${b.lvl}</span>` : '') : '';
   for (const t of TIER_ORDER) {
     const row = list.filter(b => T[b.sid] === t).sort((a, b) => b.s - a.s);
     if (!row.length) continue;
-    html += `<div class="tierrow"><div class="tierlabel ${t}"><b>${t}</b><small>${TIER_HINT[t]}</small></div><div class="tiercells">${row.map(b => `<button class="tcell" data-action="brawler" data-id="${b.sid}" title="${esc(b.name)}">${av(b.sid)}<span class="wr ${wrCls(b.s)}">${Math.round(b.s * 100)}%</span></button>`).join('')}</div></div>`;
+    html += `<div class="tierrow"><div class="tierlabel ${t}"><b>${t}</b><small>${TIER_HINT[t]}</small></div><div class="tiercells">${row.map(b => `<button class="tcell ${lv && !b.lvl ? 'notmine' : ''}" data-action="brawler" data-id="${b.sid}" title="${esc(b.name)}">${av(b.sid)}${lvl(b)}<span class="wr ${wrCls(b.s)}">${Math.round(b.s * 100)}%</span></button>`).join('')}</div></div>`;
   }
   const rest = list.filter(b => !T[b.sid]);
-  if (rest.length) html += `<details class="card"><summary class="small muted">${rest.length} brawlers avec moins de ${minTier(mode)} parties${mode ? ' dans ce mode' : ''}</summary><div class="grid">${rest.map(b => `<button class="gcell" data-action="brawler" data-id="${b.sid}">${av(b.sid)}<span class="nm">${esc(b.name)}</span><span class="muted small">${num(b.g)} p.</span></button>`).join('')}</div></details>`;
+  if (rest.length) html += `<details class="card"><summary class="small muted">${rest.length} brawlers avec moins de ${ctxMin(c)} parties${c.map ? ' sur cette map' : c.mode ? ' dans ce mode' : ''}</summary><div class="grid">${rest.map(b => `<button class="gcell" data-action="brawler" data-id="${b.sid}">${av(b.sid)}<span class="nm">${esc(b.name)}</span><span class="muted small">${num(b.g)} p.</span></button>`).join('')}</div></details>`;
+  if (lv && !html.includes('tierrow') && S.bmine) return '<div class="card empty">Aucun de tes brawlers n’a assez de parties ici.</div>';
   return html || '<div class="card empty">Pas encore assez de parties.</div>';
 }
-function brawlerTable(list, T, total) {
-  const keyed = { win: b => b.g >= 30 ? b.s : -1, pick: b => b.g, raw: b => b.g >= 30 ? b.o : -1, az: null };
+function brawlerTable(list, T, total, c) {
+  const min = c.map ? 15 : 30;
+  const keyed = { win: b => b.g >= min ? b.s : -1, pick: b => b.g, raw: b => b.g >= min ? b.o : -1, az: null };
   const k = keyed[S.sort] !== undefined ? S.sort : 'win';
   list.sort(k === 'az' ? (a, b) => a.name.localeCompare(b.name) : (a, b) => keyed[k](b) - keyed[k](a));
   const th = (key, label) => `<button class="th" data-action="sort" data-k="${key}" aria-pressed="${k === key}">${label}${k === key ? ' ▾' : ''}</button>`;
   return `<div class="card table"><div class="trow head">${th('az', 'Brawler')}${th('win', 'Win rate')}${th('pick', 'Picks')}</div>
-    ${list.map((b, i) => `<button class="trow" data-action="brawler" data-id="${b.sid}"><span class="tb"><span class="muted small rank">${i + 1}</span>${av(b.sid, 'sm')}<span class="name">${esc(b.name)}</span>${tierBadge(T[b.sid])}</span>
-      <span class="wr ${b.g >= 30 ? wrCls(b.s) : 'mid'}">${b.g >= 30 ? pct(b.s) : '—'}</span>
+    ${list.map((b, i) => `<button class="trow" data-action="brawler" data-id="${b.sid}"><span class="tb"><span class="muted small rank">${i + 1}</span>${av(b.sid, 'sm')}<span class="name">${esc(b.name)}</span>${tierBadge(T[b.sid])}${b.lvl ? `<span class="lvl mini ${b.lvl < 9 ? 'low' : ''}">${b.lvl}</span>` : ''}</span>
+      <span class="wr ${b.g >= min ? wrCls(b.s) : 'mid'}">${b.g >= min ? pct(b.s) : '—'}</span>
       <span class="pk"><span class="bar"><i style="width:${total ? Math.min(100, b.g / total * 100 * 12) : 0}%"></i></span><span class="small muted">${total ? pct(b.g / total) : '—'}</span></span></button>`).join('')}</div>
-    <div class="muted small">Picks : part de toutes les apparitions de brawlers sur la période. Win rate lissé vers 50 % pour les petits échantillons.</div>`;
+    <div class="muted small">Picks : part des apparitions${c.map ? ' sur cette map' : ''}. Win rate lissé pour les petits échantillons${c.map ? ' (vers le win rate global du brawler)' : ' (vers 50 %)'}.</div>`;
 }
 
 function brawlerSheet(id, fam = S.fam || 'general') {

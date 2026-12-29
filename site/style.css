@@ -514,3 +514,44 @@ details > summary { cursor: pointer; }
 .unlock { display: grid; gap: 10px; }
 .unlock .search { margin: 0; }
 .notice.bad + .card, .notice.bad { margin-bottom: 10px; }
+
+/* Brawlers tab: map strip, map banner, « Pour toi », levels */
+.bmaps { display: flex; gap: 10px; padding-block: 2px 8px; }
+.bmap { flex: none; width: 76px; border: 0; background: none; padding: 0; display: grid; gap: 4px; justify-items: center; text-align: center; }
+.bthumb { position: relative; width: 76px; height: 76px; border-radius: 16px; overflow: hidden; display: grid; place-items: center; background: var(--surface-2); border: 2px solid transparent; box-shadow: var(--rim); transition: border-color .25s, box-shadow .25s, scale .2s var(--spring); }
+.bthumb img:not(.mico) { width: 100%; height: 100%; object-fit: cover; }
+.bthumb .mico.badge { position: absolute; left: 4px; bottom: 4px; width: 20px; height: 20px; }
+.bthumb .live { position: absolute; top: 6px; right: 6px; width: 10px; height: 10px; border-radius: 50%; background: var(--good); box-shadow: 0 0 0 2px var(--surface), 0 0 10px var(--good); animation: pulse 2s infinite; }
+@keyframes pulse { 50% { box-shadow: 0 0 0 2px var(--surface), 0 0 2px var(--good); } }
+@media (prefers-reduced-motion: reduce) { .bthumb .live { animation: none; } }
+.fy-sub { margin: -6px 0 6px; }
+.toolbar .seg button { padding: 7px 12px; font-size: 13px; }
+.bmap[aria-pressed="true"] .bthumb { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent), 0 14px 24px -12px var(--accent); }
+.bmap[aria-pressed="true"] .qname { color: var(--accent); }
+.bmap:active .bthumb { scale: .94; }
+.bmap .qname { max-width: 76px; }
+.allicon { font-size: 28px; color: var(--accent); }
+.mapbanner { display: grid; grid-template-columns: 96px 1fr auto; gap: 12px; align-items: center; padding: 10px; overflow: hidden; }
+.mapbanner .mthumb { width: 96px; height: 64px; border-radius: 12px; overflow: hidden; }
+.mapbanner .mthumb img { width: 100%; height: 100%; object-fit: cover; }
+.mb-actions { display: flex; align-items: center; gap: 6px; }
+.foryou .row { grid-template-columns: auto auto 1fr auto; }
+.lvl { display: inline-block; font-size: 10px; font-weight: 900; padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--good) 18%, transparent); color: var(--good); vertical-align: 2px; }
+.lvl.low { background: color-mix(in srgb, #f59e0b 20%, transparent); color: #d97706; }
+.lvl.mini { padding: 0 5px; margin-left: 4px; }
+.tcell { position: relative; }
+.tcell .lvl.mini { position: absolute; top: -4px; right: -4px; margin: 0; box-shadow: 0 0 0 2px var(--surface); background: var(--surface); }
+.tcell.notmine .av { filter: grayscale(.85) brightness(.85); opacity: .55; }
+.want { margin-top: 12px; border-top: 1px dashed var(--line); padding-top: 10px; }
+.wantrow { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.wcell { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: var(--surface-2); border-radius: 14px; padding: 6px 10px 6px 6px; box-shadow: var(--rim); text-align: left; }
+.wcell span { display: grid; line-height: 1.15; }
+.wcell b { font-size: 13px; }
+.wcell small { font-size: 11px; color: var(--muted); }
+.toolbar { gap: 8px; flex-wrap: wrap; }
+.metaup { margin-top: 14px; border-top: 1px dashed var(--line); padding-top: 12px; }
+.metaup .right { display: flex; gap: 12px; align-items: baseline; }
+.kv { display: grid; justify-items: end; line-height: 1.1; }
+.kv small { font-size: 10px; color: var(--muted); text-transform: uppercase; font-weight: 800; }
+.kv b { font-size: 14px; }
+.lvl.none { background: var(--surface-2); color: var(--muted); }

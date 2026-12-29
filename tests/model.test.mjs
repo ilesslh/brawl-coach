@@ -11,9 +11,9 @@ const SITE = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 's
 
 function load() {
   const ctx = vm.createContext({ window: {}, console, document: { addEventListener() {}, querySelectorAll: () => [] } });
-  const src = ['util', 'data', 'model', 'progress'].map(f => fs.readFileSync(path.join(SITE, f + '.js'), 'utf8')).join('\n;\n');
+  const src = ['util', 'data', 'model', 'progress', 'stats'].map(f => fs.readFileSync(path.join(SITE, f + '.js'), 'utf8')).join('\n;\n');
   // expose the script-scoped bindings the tests need
-  vm.runInContext(src + '\n;globalThis.T = { D, S, Q, smooth, overall, mapWr, muWr, scoreOne, scorePicks, countersOf, likelyEnemies, review, verdict, tiers, W, sigm, lgt, tiedTop, banScores, img, nextUnlock, trophySeries, weeklyRates, niceTicks };', ctx);
+  vm.runInContext(src + '\n;globalThis.T = { D, S, Q, smooth, overall, mapWr, muWr, scoreOne, scorePicks, countersOf, likelyEnemies, review, verdict, tiers, W, sigm, lgt, tiedTop, banScores, metaScores, img, nextUnlock, trophySeries, weeklyRates, niceTicks };', ctx);
   return ctx.T;
 }
 
@@ -164,4 +164,17 @@ test('ban advice targets what is played and strong on the map, or counters your 
   const bans = T.banScores({ map: 'M', allies: [], enemies: [], bans: [], own: null });
   assert.equal(bans[0].id, '1');
   assert.ok(!T.banScores({ map: 'M', allies: [], enemies: [], bans: ['1'], own: null }).some(b => b.id === '1'), 'already banned');
+});
+
+test('meta score ranks popular and winning brawlers first', () => {
+  const T = load(); fixture(T);
+  const b = T.D.stats.r.b;
+  b['1'] = [6000, 3300, 100];   // played a lot and wins
+  b['2'] = [6000, 2700, 100];   // played a lot, loses
+  b['3'] = [400, 220, 10];      // wins but rarely picked
+  const rows = T.metaScores({ map: '', mode: '' });
+  assert.equal(rows[0].id, '1');
+  const r = Object.fromEntries(rows.map((x, i) => [x.id, i]));
+  assert.ok(r['1'] < r['3'] && r['1'] < r['2']);
+  assert.ok(Math.abs(rows.reduce((t, x) => t + x.pick, 0) - 1) < 1e-9, 'pick rates sum to 1');
 });
